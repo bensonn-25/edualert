@@ -3,7 +3,7 @@ $role = $_SESSION['role'] ?? 'student';
 $current_path=parse_url($_SERVER['REQUEST_URI']??'',PHP_URL_PATH)?:'';
 $current_type=$_GET['type']??'all';
 $menus = [
-    'student' => [['Dashboard','/student/dashboard.php','bi-grid'],['E-learning Centre','/student/elearning/index.php','bi-mortarboard'],['Quizzes','/student/quizzes.php','bi-ui-checks'],['My Risk','/student/risk.php','bi-graph-up-arrow'],['My Courses','/student/courses.php','bi-journal-bookmark'],['My Retakes','/student/retakes.php','bi-arrow-repeat'],['Assignments','/student/assignments.php','bi-file-earmark-text'],['Results','/student/results.php','bi-bar-chart'],['Time Tables','/student/timetable.php','bi-calendar3'],['Registration','/student/registration.php','bi-card-checklist'],['Interventions','/student/interventions.php','bi-heart-pulse'],['Calendar','/student/calendar.php','bi-calendar-event'],['Inbox','/student/inbox.php','bi-envelope'],['Settings','/student/settings.php','bi-gear'],['Help & Support','/student/help.php','bi-question-circle']],
+    'student' => [['Dashboard','/student/dashboard.php','bi-grid'],['E-learning Centre','/student/elearning/index.php','bi-mortarboard'],['Quizzes','/student/quizzes.php','bi-ui-checks'],['My Risk','/student/risk.php','bi-graph-up-arrow'],['My Courses','/student/courses.php','bi-journal-bookmark'],['Course Enrolment','/student/enrolment.php','bi-journal-plus'],['My Retakes','/student/retakes.php','bi-arrow-repeat'],['Assignments','/student/assignments.php','bi-file-earmark-text'],['Results','/student/results.php','bi-bar-chart'],['Time Tables','/student/timetable.php','bi-calendar3'],['Registration','/student/registration.php','bi-card-checklist'],['Interventions','/student/interventions.php','bi-heart-pulse'],['Calendar','/student/calendar.php','bi-calendar-event'],['Inbox','/student/inbox.php','bi-envelope'],['Settings','/student/settings.php','bi-gear'],['Help & Support','/student/help.php','bi-question-circle']],
     'lecturer' => [
         ['Dashboard','/lecturer/dashboard.php','bi-grid'],
         ['My Courses','/lecturer/offerings.php','bi-journal-bookmark'],
@@ -34,6 +34,7 @@ $menus = [
         ['Dashboard','/academic_registrar/dashboard.php','bi-grid'],
         ['Student Academic Records','/academic_registrar/students.php','bi-person-vcard'],
         ['Course Registration','/academic_registrar/registration.php','bi-card-checklist'],
+        ['Enrolment Periods','/academic_registrar/enrolment_periods.php','bi-calendar2-check'],
         ['Retake Management','/academic_registrar/retakes.php','bi-arrow-repeat'],
         ['Supplementary Exams','/academic_registrar/supplementary.php','bi-pencil-square'],
         ['Deferred Exams','/academic_registrar/deferred.php','bi-calendar2-week'],

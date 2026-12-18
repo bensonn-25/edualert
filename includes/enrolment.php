@@ -12,7 +12,7 @@ function active_enrolment_period(array $student): ?array
          FROM enrolment_periods ep
          JOIN semesters s ON s.id = ep.semester_id
          WHERE ep.programme_id = ? AND s.is_current = 1 AND ep.status = "open"
-           AND ep.opens_at <= NOW() AND ep.closes_at >= NOW()
+           AND ep.opens_at <= UTC_TIMESTAMP() AND ep.closes_at >= UTC_TIMESTAMP()
          ORDER BY ep.id DESC LIMIT 1',
         [$student['programme_id']]
     );
@@ -122,7 +122,7 @@ function submit_course_enrolment(int $student_id, int $actor_id, array $offering
              FROM enrolment_periods ep
              JOIN semesters s ON s.id = ep.semester_id
              WHERE ep.programme_id = ? AND s.is_current = 1 AND ep.status = "open"
-               AND ep.opens_at <= NOW() AND ep.closes_at >= NOW()
+               AND ep.opens_at <= UTC_TIMESTAMP() AND ep.closes_at >= UTC_TIMESTAMP()
              ORDER BY ep.id DESC LIMIT 1 FOR UPDATE',
             [$student['programme_id']]
         );

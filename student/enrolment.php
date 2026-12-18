@@ -3,6 +3,7 @@ require_once __DIR__ . '/../config.php';
 require_once __DIR__ . '/../includes/db.php';
 require_once __DIR__ . '/../includes/helpers.php';
 require_once __DIR__ . '/../includes/auth.php';
+require_once __DIR__ . '/../includes/quizzes.php';
 require_once __DIR__ . '/../includes/enrolment.php';
 require_role('student');
 
@@ -85,7 +86,7 @@ include __DIR__ . '/../includes/sidebar.php';
         <?php if ($current_semester): ?>
             <div class="card p-3 mb-4 d-flex flex-row justify-content-between align-items-center">
                 <div><small class="text-muted">ACADEMIC PERIOD</small><div class="fw-semibold"><?= e($current_semester['academic_year'] . ' · ' . $current_semester['name']) ?></div></div>
-                <?php if ($period): ?><div class="text-end"><small class="text-muted">Closes</small><div class="fw-semibold"><?= e(date('d F Y, g:i A', strtotime($period['closes_at']))) ?></div></div><?php endif; ?>
+                <?php if ($period): ?><div class="text-end"><small class="text-muted">Closes (EAT)</small><div class="fw-semibold"><?= e(quiz_format_local_datetime($period['closes_at'], 'd F Y, g:i A')) ?></div></div><?php endif; ?>
             </div>
         <?php endif; ?>
 
