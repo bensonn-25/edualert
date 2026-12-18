@@ -51,18 +51,23 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
     $marks_raw=$_POST['question_marks']??'';
     $allowed_types=['multiple_choice','true_false','short_answer','essay'];
     $options=[];
+    $option_invalid=false;
     $correct_index=is_scalar($_POST['correct_option']??null)?(string)$_POST['correct_option']:'';
     if($type==='multiple_choice'){
         $posted_options=$_POST['options']??[];
         if(is_array($posted_options)){
             foreach($posted_options as $index=>$option){
-                if(!is_scalar($option)){
-                    $options=[];
-                    break;
+                if(!is_int($index)||$index<0||$index>5||!is_scalar($option)){
+                    $option_invalid=true;
+                    continue;
                 }
                 $option=trim((string)$option);
                 if($option!==''){
-                    $options[(int)$index]=substr($option,0,1000);
+                    if(strlen($option)>1000){
+                        $option_invalid=true;
+                    }else{
+                        $options[(int)$index]=$option;
+                    }
                 }
             }
         }
@@ -74,6 +79,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
         :($type==='true_false'&&in_array($correct_index,['0','1'],true));
     if(!in_array($type,$allowed_types,true)||$prompt===''||strlen($prompt)>10000
         ||!is_numeric($marks_raw)||(float)$marks_raw<=0||(float)$marks_raw>999.99
+        ||$option_invalid
         ||($type==='multiple_choice'&&(count($options)<2||count($options)>6||!$correct_valid))
         ||($type==='true_false'&&!$correct_valid)){
         flash('danger','Enter a question, a positive mark value, and one correct option for objective questions.');

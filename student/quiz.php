@@ -412,9 +412,11 @@ include __DIR__.'/../includes/sidebar.php';
 <?php if($attempt&&$attempt['status']==='in_progress'):?>
 <div class="d-flex justify-content-between align-items-center my-3"><h2 class="h5 mb-0">Attempt <?=e($attempt['attempt_number'])?></h2><div class="alert alert-warning mb-0">Time remaining: <strong id="quizTimer">--:--</strong></div></div>
 <form method="post" id="quizAttemptForm"><?=csrf_field()?><input type="hidden" name="action" value="submit"><input type="hidden" name="quiz_id" value="<?=$quiz_id?>"><input type="hidden" name="attempt_id" value="<?=(int)$attempt['id']?>">
-<?php foreach($questions as $index=>$question):?><section class="card p-4 mb-3"><div class="d-flex justify-content-between"><strong>Question <?=e($index+1)?> of <?=e(count($questions))?></strong><span><?=e($question['question_marks'])?> marks</span></div><div class="mt-3"><?=nl2br(e($question['prompt']))?></div>
+<div class="card p-3 mb-3"><div>Progress: <strong><span id="answeredCount">0</span> / <?=e(count($questions))?></strong> answered</div><div class="progress my-2" role="progressbar" aria-label="Quiz answer progress"><div class="progress-bar" id="quizProgress" style="width:0%"></div></div><nav class="d-flex flex-wrap gap-2" aria-label="Question navigation"><?php foreach($questions as $index=>$question):?><a class="btn btn-sm btn-outline-secondary question-nav" href="#question-<?=(int)$question['id']?>" data-question-id="<?=(int)$question['id']?>">Q<?=e($index+1)?></a><?php endforeach;?></nav></div>
+<?php foreach($questions as $index=>$question):?><section class="card p-4 mb-3" id="question-<?=(int)$question['id']?>"><div class="d-flex justify-content-between"><strong>Question <?=e($index+1)?> of <?=e(count($questions))?></strong><span><?=e($question['question_marks'])?> marks</span></div><div class="mt-3"><?=nl2br(e($question['prompt']))?></div>
 <?php if(in_array($question['question_type'],['multiple_choice','true_false'],true)):foreach($question['options'] as $option):?><label class="d-block border rounded p-2 mt-2"><input class="form-check-input me-2 quiz-option" type="radio" name="question_<?=e($question['id'])?>" value="<?=(int)$option['id']?>" data-question-id="<?=(int)$question['id']?>" <?=((int)($question['answer']['selected_option_id']??0)===(int)$option['id'])?'checked':''?>><?=e($option['option_text'])?></label><?php endforeach;?>
 <?php else:?><textarea class="form-control mt-3 quiz-text-answer" rows="<?=$question['question_type']==='essay'?8:4?>" maxlength="50000" data-question-id="<?=(int)$question['id']?>" placeholder="Type your answer"><?=e($question['answer']['answer_text']??'')?></textarea><?php endif;?>
+<div class="d-flex justify-content-between mt-3"><?php if($index>0):?><a class="btn btn-sm btn-outline-secondary" href="#question-<?=(int)$questions[$index-1]['id']?>">Previous Question</a><?php else:?><span></span><?php endif;?><?php if($index<count($questions)-1):?><a class="btn btn-sm btn-outline-secondary" href="#question-<?=(int)$questions[$index+1]['id']?>">Next Question</a><?php endif;?></div>
 </section><?php endforeach;?>
 <div class="d-flex flex-wrap gap-2 align-items-center"><button class="btn btn-maroon" type="submit" onclick="return confirm('Submit your quiz now? You will not be able to change answers.');">Submit Quiz</button><span id="saveStatus" class="small text-muted">Answers save automatically as you work.</span></div>
 </form>
@@ -439,27 +441,72 @@ const saveStatus = document.getElementById('saveStatus');
 const csrfToken = document.querySelector('#quizAttemptForm input[name="csrf_token"]').value;
 const attemptId = <?= (int)$attempt['id']?>;
 let submitTriggered = false;
+let finalSubmitStarted = false;
+const answerQueues = new Map();
+function updateProgress() {
+    const answered = new Set();
+    document.querySelectorAll('.quiz-option:checked').forEach((input) => answered.add(input.dataset.questionId));
+    document.querySelectorAll('.quiz-text-answer').forEach((input) => {
+        if (input.value.trim() !== '') answered.add(input.dataset.questionId);
+    });
+    document.getElementById('answeredCount').textContent = String(answered.size);
+    document.getElementById('quizProgress').style.width =
+        String(Math.round(answered.size / <?=max(1,count($questions))?> * 100)) + '%';
+    document.querySelectorAll('.question-nav').forEach((link) => {
+        link.classList.toggle('btn-maroon', answered.has(link.dataset.questionId));
+        link.classList.toggle('btn-outline-secondary', !answered.has(link.dataset.questionId));
+    });
+}
 function saveQuizAnswer(questionId, payload) {
     const body = new URLSearchParams({csrf_token: csrfToken, action: 'save_answer', quiz_id: '<?=$quiz_id?>', attempt_id: String(attemptId), question_id: String(questionId), ...payload});
     saveStatus.textContent = 'Saving answer…';
-    fetch(window.location.href, {method: 'POST', headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body})
-        .then(async (response) => {
-            const result = await response.json();
-            if (!response.ok) throw new Error(result.message || 'Answer could not be saved.');
-            saveStatus.textContent = 'All changes saved.';
-        })
-        .catch((error) => { saveStatus.textContent = error.message + ' Check your connection.'; });
+    const previous = answerQueues.get(String(questionId)) || Promise.resolve(true);
+    const saving = previous.catch(() => false).then(async () => {
+        const response = await fetch(window.location.href, {method: 'POST', headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body});
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.message || 'Answer could not be saved.');
+    });
+    const queued = saving.then(() => {
+        saveStatus.textContent = 'All changes saved.';
+        return true;
+    }).catch((error) => {
+        saveStatus.textContent = error.message + ' Check your connection.';
+        return false;
+    });
+    answerQueues.set(String(questionId), queued);
+    return queued;
 }
 document.querySelectorAll('.quiz-option').forEach((input) => input.addEventListener('change', () => {
+    updateProgress();
     saveQuizAnswer(input.dataset.questionId, {selected_option_id: input.value});
 }));
 document.querySelectorAll('.quiz-text-answer').forEach((input) => {
     let timer;
     input.addEventListener('input', () => {
+        updateProgress();
         clearTimeout(timer);
         timer = setTimeout(() => saveQuizAnswer(input.dataset.questionId, {answer_text: input.value}), 500);
     });
 });
+document.getElementById('quizAttemptForm').addEventListener('submit', (event) => {
+    if (finalSubmitStarted) return;
+    event.preventDefault();
+    document.querySelectorAll('.quiz-option:checked').forEach((input) => {
+        saveQuizAnswer(input.dataset.questionId, {selected_option_id: input.value});
+    });
+    document.querySelectorAll('.quiz-text-answer').forEach((input) => {
+        saveQuizAnswer(input.dataset.questionId, {answer_text: input.value});
+    });
+    Promise.all(Array.from(answerQueues.values())).then((results) => {
+        if (results.includes(false) && !submitTriggered
+            && !confirm('Some answers could not be saved. Submit the answers currently saved on the server?')) {
+            return;
+        }
+        finalSubmitStarted = true;
+        document.getElementById('quizAttemptForm').submit();
+    });
+});
+updateProgress();
 function updateTimer() {
     const elapsed = Math.floor((performance.now() - timerStartedAt) / 1000);
     const remaining = Math.max(0, initialRemainingSeconds - elapsed);

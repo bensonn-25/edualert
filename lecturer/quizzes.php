@@ -130,7 +130,9 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
     $category=$existing_quiz
         ?$existing_quiz['category']
         :(is_string($_POST['category']??null)?$_POST['category']:'');
-    $topic_id=(int)($_POST['topic_id']??0);
+    $topic_raw=$_POST['topic_id']??'0';
+    $topic_id_valid=is_scalar($topic_raw)&&ctype_digit((string)$topic_raw);
+    $topic_id=$topic_id_valid?(int)$topic_raw:-1;
     $max_raw=$_POST['max_marks']??'';
     $duration_raw=$_POST['duration_minutes']??'';
     $attempt_raw=$_POST['attempt_limit']??'';
@@ -168,6 +170,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
     $file_missing=!is_array($file)||(int)($file['error']??UPLOAD_ERR_NO_FILE)===UPLOAD_ERR_NO_FILE;
     $invalid=!$offering||$title===''||strlen($title)>120||strlen($instructions)>10000
         ||!in_array($category,['practice','graded'],true)
+        ||!$topic_id_valid
         ||($topic_id>0&&!$topic)
         ||!is_numeric($max_raw)||(float)$max_raw<=0||(float)$max_raw>999.99
         ||!is_scalar($duration_raw)||!ctype_digit((string)$duration_raw)||(int)$duration_raw<1||(int)$duration_raw>600

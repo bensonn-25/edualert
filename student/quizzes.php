@@ -47,15 +47,15 @@ foreach($quizzes as $quiz){
     }elseif($can_start){
         $status='available';
         $label='Available';
-    }elseif($opens&&$now<$opens){
-        $status='upcoming';
-        $label='Upcoming';
     }elseif($has_completed){
         $status='completed';
         $label='Completed';
     }elseif($quiz['status']==='closed'||($closes&&$now>=$closes)){
         $status='overdue';
         $label='Overdue';
+    }elseif($opens&&$now<$opens){
+        $status='upcoming';
+        $label='Upcoming';
     }else{
         $status='upcoming';
         $label='Upcoming';
