@@ -1,0 +1,3 @@
+ALTER TABLE users
+    ADD COLUMN IF NOT EXISTS profile_picture VARCHAR(255) NULL,
+    ADD COLUMN IF NOT EXISTS can_manage_profile_pictures TINYINT(1) NOT NULL DEFAULT 0;

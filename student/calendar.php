@@ -1,0 +1,6 @@
+<?php
+require_once __DIR__.'/../config.php';require_once __DIR__.'/../includes/db.php';require_once __DIR__.'/../includes/helpers.php';require_once __DIR__.'/../includes/auth.php';require_role('student');
+$events=db_all('SELECT * FROM calendar_events ORDER BY event_date');
+$page_title='Calendar';include __DIR__.'/../includes/header.php';include __DIR__.'/../includes/sidebar.php';
+?>
+<main class="main-shell"><header class="topbar"><div class="d-flex align-items-center gap-2"><button class="btn d-lg-none" onclick="toggleSidebar()"><i class="bi bi-list"></i></button><strong><?=e($page_title)?></strong></div><div class="user-chip"><div class="initials"><?=e($initials)?></div><strong><?=e($full_name)?></strong></div></header><div class="page-content"><h1 class="h4">Calendar</h1><div class="card p-4"><?php foreach($events as $event):?><div class="border-bottom py-3"><strong><?=e($event['title'])?></strong><div class="text-muted"><?=e(date('d F Y',strtotime($event['event_date'])))?></div><div><?=e($event['description'])?></div></div><?php endforeach;?><?php if(!$events):?><div class="empty-state">No calendar events.</div><?php endif;?></div></div><?php include __DIR__.'/../includes/footer.php';?>
