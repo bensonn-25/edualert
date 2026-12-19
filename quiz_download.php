@@ -17,7 +17,7 @@ if(!$quiz){
 }
 $user=current_user();
 $role=(string)($user['role']??'');
-$authorized=$role==='admin';
+$authorized=false;
 if($role==='lecturer'){
     $authorized=(int)$quiz['lecturer_id']===(int)$user['id'];
 }elseif($role==='student'&&$quiz['status']!=='draft'){

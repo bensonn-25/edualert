@@ -15,7 +15,7 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
         try {
             submit_retake_request((int)$student['id'],$retake_id,(string)($_POST['reason']??''));
             $record=db_one('SELECT rr.*,u.id AS user_id,c.code,c.name FROM retake_records rr JOIN students s ON s.id=rr.student_id JOIN users u ON u.id=s.user_id JOIN courses c ON c.id=rr.course_id WHERE rr.retake_id=?',[$retake_id]);
-            $officers=db_all('SELECT id FROM users WHERE role="admin" AND status="active" AND can_authorize_retakes=1');
+            $officers=db_all('SELECT id FROM users WHERE role="academic_registrar" AND status="active" AND can_authorize_retakes=1');
             foreach($officers as $officer){
                 db_run('INSERT INTO notifications (user_id,message,link) VALUES (?,?,?)',
                     [(int)$officer['id'],'A student submitted a retake request for '.$record['code'].'.','/admin/retakes.php']);

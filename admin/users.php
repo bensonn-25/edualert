@@ -3,6 +3,7 @@ require_once __DIR__ . '/../config.php';
 require_once __DIR__ . '/../includes/db.php';
 require_once __DIR__ . '/../includes/helpers.php';
 require_once __DIR__ . '/../includes/auth.php';
+require_once __DIR__ . '/../includes/registrar_permissions.php';
 require_role('admin');
 
 $can_manage_profile_pictures = (int) (current_user()['can_manage_profile_pictures'] ?? 0) === 1;
@@ -19,6 +20,57 @@ $remember_user_form = static function (array $errors): void {
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!csrf_check()) {
         flash('danger', 'Invalid CSRF token.');
+    } elseif (($_POST['action'] ?? '') === 'update_registrar_permissions') {
+        $target_id = (int) ($_POST['user_id'] ?? 0);
+        $target = db_one('SELECT id,role FROM users WHERE id=?', [$target_id]);
+        $permissions = normalize_registrar_permissions($_POST['registrar_permissions'] ?? []);
+
+        if (!$target || $target['role'] !== 'registrar') {
+            flash('danger', 'Registrar permissions can only be assigned to a registrar account.');
+            redirect('/admin/users.php');
+        } elseif ($permissions === null) {
+            flash('danger', 'Select only valid registrar permissions.');
+        } else {
+            $old_permissions = array_column(
+                db_all('SELECT permission FROM user_permissions WHERE user_id=? ORDER BY permission', [$target_id]),
+                'permission'
+            );
+            sort($old_permissions);
+            sort($permissions);
+            try {
+                db()->beginTransaction();
+                foreach (array_diff($old_permissions, $permissions) as $permission) {
+                    db_run(
+                        'DELETE FROM user_permissions WHERE user_id=? AND permission=?',
+                        [$target_id, $permission]
+                    );
+                }
+                foreach (array_diff($permissions, $old_permissions) as $permission) {
+                    db_run(
+                        'INSERT INTO user_permissions (user_id,permission,granted_by) VALUES (?,?,?)',
+                        [$target_id, $permission, (int) current_user()['id']]
+                    );
+                }
+                audit_log(
+                    (int) current_user()['id'],
+                    'registrar_permissions_updated',
+                    'Updated registrar permissions for user '.$target_id,
+                    'user',
+                    $target_id,
+                    json_encode($old_permissions, JSON_THROW_ON_ERROR),
+                    json_encode($permissions, JSON_THROW_ON_ERROR)
+                );
+                db()->commit();
+                flash('success', 'Registrar permissions updated.');
+            } catch (Throwable $error) {
+                if (db()->inTransaction()) {
+                    db()->rollBack();
+                }
+                error_log($error->getMessage());
+                flash('danger', 'Unable to save registrar permissions. Try again.');
+            }
+        }
+        redirect('/admin/users.php?permissions='.$target_id);
     } elseif (($_POST['action'] ?? '') === 'update_user_profile') {
         $target_id = (int) ($_POST['user_id'] ?? 0);
         $target = db_one(
@@ -149,6 +201,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif (($_POST['action'] ?? '') === 'create') {
         $role = $post_string('role');
         $errors = [];
+        $registrar_permissions = [];
+        if ($role === 'registrar') {
+            $normalized_permissions = normalize_registrar_permissions($_POST['registrar_permissions'] ?? []);
+            if ($normalized_permissions === null) {
+                $errors['registrar_permissions'] = 'Select only valid registrar permissions.';
+            } else {
+                $registrar_permissions = $normalized_permissions;
+            }
+        }
         $common = [];
         foreach ([
             'first_name' => ['label' => 'First name', 'max' => 60, 'required' => true],
@@ -166,7 +227,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
 
-        if (!in_array($role, ['student','lecturer','advisor','admin','academic_registrar'], true)) {
+        if (!in_array($role, ['student','lecturer','advisor','admin','academic_registrar','registrar'], true)) {
             $errors['role'] = 'Select a valid user role.';
         }
         if ($common['email'] !== '' && !filter_var($common['email'], FILTER_VALIDATE_EMAIL)) {
@@ -272,7 +333,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $errors[$field] = 'This value is already in use.';
                 }
             }
-        } elseif (in_array($role, ['lecturer','advisor','admin','academic_registrar'], true)) {
+        } elseif (in_array($role, ['lecturer','advisor','admin','academic_registrar','registrar'], true)) {
             $staff_data = [
                 'staff_number' => $post_string('staff_number'),
                 'department_id' => $post_string('department_id'),
@@ -438,6 +499,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             in_array($role,['admin','academic_registrar'],true) ? $staff_data['admin_type'] : null,
                         ]
                     );
+                    if ($role === 'registrar') {
+                        foreach ($registrar_permissions as $permission) {
+                            db_run(
+                                'INSERT INTO user_permissions (user_id,permission,granted_by) VALUES (?,?,?)',
+                                [$user_id, $permission, (int) current_user()['id']]
+                            );
+                        }
+                    }
                     if ($role === 'advisor') {
                         foreach ($advisor_programme_ids as $programme_id) {
                             db_run(
@@ -473,6 +542,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
 
             audit_log((int) current_user()['id'], 'user_created', 'Created user ' . $common['username']);
+            if ($role === 'registrar') {
+                audit_log(
+                    (int) current_user()['id'],
+                    'registrar_permissions_set',
+                    'Assigned initial registrar permissions for user '.$user_id,
+                    'user',
+                    $user_id,
+                    '[]',
+                    json_encode($registrar_permissions, JSON_THROW_ON_ERROR)
+                );
+            }
             if ($stored_picture !== null) {
                 audit_log((int) current_user()['id'], 'profile_picture_uploaded', 'Uploaded profile picture for user ' . $user_id);
             }
@@ -487,7 +567,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif (($_POST['action'] ?? '') === 'approval_permission') {
         $target_id=(int)($_POST['user_id']??0);
         $target=db_one('SELECT id,role,can_approve_marks FROM users WHERE id=?',[$target_id]);
-        if(!$target||!in_array($target['role'],['admin','academic_registrar'],true)){
+        if(!$target||$target['role']!=='academic_registrar'){
             flash('danger','Approval permission can only be assigned to an authorized academic officer.');
         }else{
             $can_approve=(int)!((int)$target['can_approve_marks']);
@@ -499,7 +579,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif (($_POST['action'] ?? '') === 'publication_permission') {
         $target_id=(int)($_POST['user_id']??0);
         $target=db_one('SELECT id,role,can_publish_results FROM users WHERE id=?',[$target_id]);
-        if(!$target||!in_array($target['role'],['admin','academic_registrar'],true)){
+        if(!$target||$target['role']!=='academic_registrar'){
             flash('danger','Publication permission can only be assigned to an authorized academic officer.');
         }else{
             $can_publish=(int)!((int)$target['can_publish_results']);
@@ -511,7 +591,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif (($_POST['action'] ?? '') === 'retake_authorization_permission') {
         $target_id=(int)($_POST['user_id']??0);
         $target=db_one('SELECT id,role,can_authorize_retakes FROM users WHERE id=?',[$target_id]);
-        if(!$target||!in_array($target['role'],['admin','academic_registrar'],true)){
+        if(!$target||$target['role']!=='academic_registrar'){
             flash('danger','Retake authorization permission can only be assigned to an authorized academic officer.');
         }else{
             $can_authorize=(int)!((int)$target['can_authorize_retakes']);
@@ -564,6 +644,25 @@ $programmes = db_all(
 );
 $advisors = db_all('SELECT id,first_name,last_name FROM users WHERE role="advisor" AND status="active"');
 $departments = db_all('SELECT id,name FROM departments ORDER BY name');
+$permission_edit_id = isset($_GET['permissions']) && is_scalar($_GET['permissions'])
+    ? (int) $_GET['permissions']
+    : 0;
+$permission_target = null;
+$permission_target_permissions = [];
+if ($permission_edit_id > 0) {
+    $permission_target = db_one(
+        'SELECT id,username,first_name,last_name FROM users WHERE id=? AND role="registrar"',
+        [$permission_edit_id]
+    );
+    if (!$permission_target) {
+        flash('danger', 'Choose a registrar account to manage permissions.');
+        redirect('/admin/users.php');
+    }
+    $permission_target_permissions = array_column(
+        db_all('SELECT permission FROM user_permissions WHERE user_id=?', [$permission_edit_id]),
+        'permission'
+    );
+}
 $form_errors = $_SESSION['user_registration_errors'] ?? [];
 $form_values = $_SESSION['user_registration_values'] ?? [];
 unset($_SESSION['user_registration_errors'], $_SESSION['user_registration_values']);
@@ -573,6 +672,10 @@ $form_value = static function (string $field, string $default = '') use ($form_v
 };
 $form_selected = static function (string $field, string $value) use ($form_values): string {
     return (string) ($form_values[$field] ?? '') === $value ? 'selected' : '';
+};
+$form_permission_checked = static function (string $permission) use ($form_values): string {
+    $selected = $form_values['registrar_permissions'] ?? [];
+    return is_array($selected) && in_array($permission, $selected, true) ? 'checked' : '';
 };
 $form_invalid = static function (string $field) use ($form_errors): string {
     return isset($form_errors[$field]) ? 'is-invalid' : '';
@@ -599,13 +702,40 @@ include __DIR__ . '/../includes/sidebar.php';
 <header class="topbar"><div class="d-flex align-items-center gap-2"><button class="btn d-lg-none" onclick="toggleSidebar()"><i class="bi bi-list"></i></button><strong><?= e($page_title) ?></strong></div><div class="user-chip"><div class="initials"><?= e($initials) ?></div><strong><?= e($full_name) ?></strong></div></header>
 <div class="page-content">
 <?php if (!empty($_SESSION['flash'])): $flash=$_SESSION['flash']; unset($_SESSION['flash']); ?><div class="alert alert-<?= e($flash['type']) ?>"><?= e($flash['message']) ?></div><?php endif; ?>
+<?php if($permission_target):?>
+<section class="card p-4 mb-4" aria-labelledby="registrar-permissions-title">
+    <div class="d-flex align-items-start justify-content-between gap-3 mb-3">
+        <div>
+            <h2 class="h5 mb-1" id="registrar-permissions-title">Registrar permissions</h2>
+            <p class="text-muted mb-0">Manage explicit access for <?=e($permission_target['first_name'].' '.$permission_target['last_name'])?> (<?=e($permission_target['username'])?>). Unchecked permissions are denied.</p>
+        </div>
+        <a class="btn btn-outline-secondary btn-sm" href="<?=e(BASE_URL.'/admin/users.php')?>">Close</a>
+    </div>
+    <form method="post">
+        <?=csrf_field()?>
+        <input type="hidden" name="action" value="update_registrar_permissions">
+        <input type="hidden" name="user_id" value="<?=(int)$permission_target['id']?>">
+        <div class="row g-2">
+            <?php foreach(registrar_permission_catalog() as $permission=>$label):?>
+                <div class="col-md-6 col-xl-4">
+                    <label class="form-check border rounded p-3 h-100">
+                        <input class="form-check-input" type="checkbox" name="registrar_permissions[]" value="<?=e($permission)?>" <?=in_array($permission,$permission_target_permissions,true)?'checked':''?>>
+                        <span class="form-check-label fw-semibold"><?=e($label)?></span>
+                    </label>
+                </div>
+            <?php endforeach;?>
+        </div>
+        <div class="d-flex justify-content-end mt-3"><button class="btn btn-maroon" type="submit">Save permissions</button></div>
+    </form>
+</section>
+<?php endif;?>
 <div class="card p-4 mb-4">
 <h2 class="h5">Add User</h2>
 <form method="post" enctype="multipart/form-data" class="row g-3" id="userRegistrationForm"><?= csrf_field() ?><input type="hidden" name="action" value="create">
 <section class="col-12 user-registration-section">
 <h3 class="h6">Basic user information</h3>
 <div class="row g-3">
-<div class="col-md-4"><label class="form-label" for="userRole">Role <span class="text-danger">*</span></label><select class="form-select <?=$form_invalid('role')?>" id="userRole" name="role" required><option value="">Select role</option><option value="student" <?=$form_selected('role','student')?>>Student</option><option value="lecturer" <?=$form_selected('role','lecturer')?>>Lecturer</option><option value="advisor" <?=$form_selected('role','advisor')?>>Academic Advisor</option><option value="academic_registrar" <?=$form_selected('role','academic_registrar')?>>Academic Registrar</option><option value="admin" <?=$form_selected('role','admin')?>>System Administrator</option></select><?=$form_error('role')?></div>
+<div class="col-md-4"><label class="form-label" for="userRole">Role <span class="text-danger">*</span></label><select class="form-select <?=$form_invalid('role')?>" id="userRole" name="role" required><option value="">Select role</option><option value="student" <?=$form_selected('role','student')?>>Student</option><option value="lecturer" <?=$form_selected('role','lecturer')?>>Lecturer</option><option value="advisor" <?=$form_selected('role','advisor')?>>Academic Advisor</option><option value="academic_registrar" <?=$form_selected('role','academic_registrar')?>>Academic Registrar (legacy)</option><option value="registrar" <?=$form_selected('role','registrar')?>>Registrar</option><option value="admin" <?=$form_selected('role','admin')?>>System Administrator</option></select><?=$form_error('role')?></div>
 <div class="col-md-4"><label class="form-label" for="userFirstName">First name <span class="text-danger">*</span></label><input class="form-control <?=$form_invalid('first_name')?>" id="userFirstName" name="first_name" maxlength="60" required value="<?=$form_value('first_name')?>"><?=$form_error('first_name')?></div>
 <div class="col-md-4"><label class="form-label" for="userMiddleName">Middle name</label><input class="form-control <?=$form_invalid('middle_name')?>" id="userMiddleName" name="middle_name" maxlength="60" value="<?=$form_value('middle_name')?>"><?=$form_error('middle_name')?></div>
 <div class="col-md-4"><label class="form-label" for="userLastName">Last name <span class="text-danger">*</span></label><input class="form-control <?=$form_invalid('last_name')?>" id="userLastName" name="last_name" maxlength="60" required value="<?=$form_value('last_name')?>"><?=$form_error('last_name')?></div>
@@ -670,6 +800,22 @@ include __DIR__ . '/../includes/sidebar.php';
 </div>
 </section>
 
+<section class="col-12 user-registration-section" data-role-fields="registrar" hidden>
+<h3 class="h6">Registrar access</h3>
+<p class="text-muted">New registrar accounts start with no permissions. Grant only the access needed for the role.</p>
+<div class="row g-2">
+<?php foreach(registrar_permission_catalog() as $permission=>$label):?>
+<div class="col-md-6 col-xl-4">
+<label class="form-check border rounded p-3 h-100">
+<input class="form-check-input" type="checkbox" name="registrar_permissions[]" value="<?=e($permission)?>" <?=$form_permission_checked($permission)?>>
+<span class="form-check-label fw-semibold"><?=e($label)?></span>
+</label>
+</div>
+<?php endforeach;?>
+</div>
+<?=$form_error('registrar_permissions')?>
+</section>
+
 <section class="col-12 user-registration-section" data-role-fields="admin" hidden>
 <h3 class="h6">Administrative information</h3>
 <div class="row g-3">
@@ -691,18 +837,18 @@ include __DIR__ . '/../includes/sidebar.php';
 <div class="col-12"><button class="btn btn-maroon">Create User</button></div>
 </form></div>
 <form class="card p-3 mb-3 d-flex gap-2"><input class="form-control" name="q" value="<?= e($search) ?>" placeholder="Search users"><button class="btn btn-maroon">Search</button></form>
-<div class="card p-3"><div class="table-responsive"><table class="table align-middle"><thead><tr><th>Name</th><th>Username</th><th>Registration No.</th><th>Role</th><th>Status</th><th>Mark approvals</th><th>Result publication</th><th>Retake authorization</th><th>Profile picture management</th><th>Actions</th></tr></thead><tbody>
-<?php foreach($users as $row): ?><tr><td><?= e($row['first_name'].' '.$row['last_name']) ?></td><td><?= e($row['username']) ?></td><td><?= e($row['registration_number']??'—') ?></td><td><?= e($row['role']) ?></td><td><span class="badge <?= $row['status']==='active'?'bg-success':'bg-secondary' ?>"><?= e(strtoupper($row['status'])) ?></span></td><td>
-<?php if(in_array($row['role'],['admin','academic_registrar'],true)): ?><form method="post" class="d-inline"><?= csrf_field() ?><input type="hidden" name="action" value="approval_permission"><input type="hidden" name="user_id" value="<?= (int)$row['id'] ?>"><button class="btn btn-sm <?= (int)$row['can_approve_marks']===1?'btn-outline-danger':'btn-outline-success' ?>"><?= (int)$row['can_approve_marks']===1?'Revoke':'Grant' ?></button></form><?php else: ?><span class="text-muted">—</span><?php endif; ?></td><td>
-<?php if(in_array($row['role'],['admin','academic_registrar'],true)): ?><form method="post" class="d-inline"><?= csrf_field() ?><input type="hidden" name="action" value="publication_permission"><input type="hidden" name="user_id" value="<?= (int)$row['id'] ?>"><button class="btn btn-sm <?= (int)$row['can_publish_results']===1?'btn-outline-danger':'btn-outline-success' ?>"><?= (int)$row['can_publish_results']===1?'Revoke':'Grant' ?></button></form><?php else: ?><span class="text-muted">—</span><?php endif; ?></td><td>
-<?php if(in_array($row['role'],['admin','academic_registrar'],true)): ?><form method="post" class="d-inline"><?= csrf_field() ?><input type="hidden" name="action" value="retake_authorization_permission"><input type="hidden" name="user_id" value="<?= (int)$row['id'] ?>"><button class="btn btn-sm <?= (int)($row['can_authorize_retakes']??0)===1?'btn-outline-danger':'btn-outline-success' ?>"><?= (int)($row['can_authorize_retakes']??0)===1?'Revoke':'Grant' ?></button></form><?php else: ?><span class="text-muted">—</span><?php endif; ?></td><td>
+<div class="card p-3"><div class="table-responsive"><table class="table align-middle"><thead><tr><th>Name</th><th>Username</th><th>Registration No.</th><th>Role</th><th>Registrar permissions</th><th>Status</th><th>Mark approvals</th><th>Result publication</th><th>Retake authorization</th><th>Profile picture management</th><th>Actions</th></tr></thead><tbody>
+<?php foreach($users as $row): ?><tr><td><?= e($row['first_name'].' '.$row['last_name']) ?></td><td><?= e($row['username']) ?></td><td><?= e($row['registration_number']??'—') ?></td><td><?= e($row['role']) ?></td><td><?php if($row['role']==='registrar'):?><a class="btn btn-sm btn-outline-primary" href="<?=e(BASE_URL.'/admin/users.php?permissions='.(int)$row['id'])?>">Manage permissions</a><?php else:?><span class="text-muted">—</span><?php endif;?></td><td><span class="badge <?= $row['status']==='active'?'bg-success':'bg-secondary' ?>"><?= e(strtoupper($row['status'])) ?></span></td><td>
+<?php if($row['role']==='academic_registrar'): ?><form method="post" class="d-inline"><?= csrf_field() ?><input type="hidden" name="action" value="approval_permission"><input type="hidden" name="user_id" value="<?= (int)$row['id'] ?>"><button class="btn btn-sm <?= (int)$row['can_approve_marks']===1?'btn-outline-danger':'btn-outline-success' ?>"><?= (int)$row['can_approve_marks']===1?'Revoke':'Grant' ?></button></form><?php else: ?><span class="text-muted">—</span><?php endif; ?></td><td>
+<?php if($row['role']==='academic_registrar'): ?><form method="post" class="d-inline"><?= csrf_field() ?><input type="hidden" name="action" value="publication_permission"><input type="hidden" name="user_id" value="<?= (int)$row['id'] ?>"><button class="btn btn-sm <?= (int)$row['can_publish_results']===1?'btn-outline-danger':'btn-outline-success' ?>"><?= (int)$row['can_publish_results']===1?'Revoke':'Grant' ?></button></form><?php else: ?><span class="text-muted">—</span><?php endif; ?></td><td>
+<?php if($row['role']==='academic_registrar'): ?><form method="post" class="d-inline"><?= csrf_field() ?><input type="hidden" name="action" value="retake_authorization_permission"><input type="hidden" name="user_id" value="<?= (int)$row['id'] ?>"><button class="btn btn-sm <?= (int)($row['can_authorize_retakes']??0)===1?'btn-outline-danger':'btn-outline-success' ?>"><?= (int)($row['can_authorize_retakes']??0)===1?'Revoke':'Grant' ?></button></form><?php else: ?><span class="text-muted">—</span><?php endif; ?></td><td>
 <?php if(in_array($row['role'],['admin','academic_registrar'],true)): ?><form method="post" class="d-inline"><?= csrf_field() ?><input type="hidden" name="action" value="profile_picture_permission"><input type="hidden" name="user_id" value="<?= (int)$row['id'] ?>"><button class="btn btn-sm <?= (int)$row['can_manage_profile_pictures']===1?'btn-outline-danger':'btn-outline-success' ?>"><?= (int)$row['can_manage_profile_pictures']===1?'Revoke':'Grant' ?></button></form><?php else: ?><span class="text-muted">—</span><?php endif; ?></td><td>
 <form method="post" class="d-inline"><?= csrf_field() ?><input type="hidden" name="action" value="toggle"><input type="hidden" name="user_id" value="<?= (int)$row['id'] ?>"><input type="hidden" name="status" value="<?= e($row['status']) ?>"><button class="btn btn-sm btn-outline-secondary">Toggle</button></form>
 <button class="btn btn-sm btn-outline-danger" type="button" data-bs-toggle="collapse" data-bs-target="#reset<?= (int)$row['id'] ?>">Reset</button>
 <div class="collapse mt-2" id="reset<?= (int)$row['id'] ?>"><form method="post" class="d-flex gap-2"><?= csrf_field() ?><input type="hidden" name="action" value="reset"><input type="hidden" name="user_id" value="<?= (int)$row['id'] ?>"><input class="form-control form-control-sm" type="password" name="password" minlength="8" required><button class="btn btn-sm btn-danger">Save</button></form></div>
 <button class="btn btn-sm btn-outline-primary" type="button" data-bs-toggle="collapse" data-bs-target="#edit<?= (int)$row['id'] ?>">Edit profile</button>
 </td></tr>
-<tr><td colspan="10"><div class="collapse" id="edit<?= (int)$row['id'] ?>"><form method="post" enctype="multipart/form-data" class="card card-body bg-light row g-3 mx-0"><?= csrf_field() ?><input type="hidden" name="action" value="update_user_profile"><input type="hidden" name="user_id" value="<?= (int)$row['id'] ?>">
+<tr><td colspan="11"><div class="collapse" id="edit<?= (int)$row['id'] ?>"><form method="post" enctype="multipart/form-data" class="card card-body bg-light row g-3 mx-0"><?= csrf_field() ?><input type="hidden" name="action" value="update_user_profile"><input type="hidden" name="user_id" value="<?= (int)$row['id'] ?>">
 <div class="col-md-4"><label class="form-label" for="editFirstName<?= (int)$row['id'] ?>">First name</label><input class="form-control" id="editFirstName<?= (int)$row['id'] ?>" name="first_name" maxlength="60" required value="<?= e($row['first_name']) ?>"></div>
 <div class="col-md-4"><label class="form-label" for="editMiddleName<?= (int)$row['id'] ?>">Middle name</label><input class="form-control" id="editMiddleName<?= (int)$row['id'] ?>" name="middle_name" maxlength="60" value="<?= e($row['middle_name']??'') ?>"></div>
 <div class="col-md-4"><label class="form-label" for="editLastName<?= (int)$row['id'] ?>">Last name</label><input class="form-control" id="editLastName<?= (int)$row['id'] ?>" name="last_name" maxlength="60" required value="<?= e($row['last_name']) ?>"></div>

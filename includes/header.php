@@ -15,5 +15,5 @@ $page_title = $page_title ?? APP_NAME;
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Montserrat:wght@700&display=swap" rel="stylesheet">
     <link href="<?= e(BASE_URL) ?>/assets/css/app.css?v=<?= (int) filemtime(__DIR__ . '/../assets/css/app.css') ?>" rel="stylesheet">
 </head>
-<body>
+<body class="<?=($_SESSION['role']??'')==='registrar'?'registrar':''?>">
 <div class="app-shell">

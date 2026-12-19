@@ -22,8 +22,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $reference = submit_course_enrolment(
             (int) $student['id'],
             (int) current_user()['id'],
-            $_POST['offering_ids'] ?? [],
-            (string) ($_POST['idempotency_key'] ?? '')
+            is_array($_POST['offering_ids'] ?? null) ? $_POST['offering_ids'] : [],
+            (string) ($_POST['idempotency_key'] ?? ''),
+            is_array($_POST['offering_priorities'] ?? null) ? $_POST['offering_priorities'] : []
         );
         unset($_SESSION['enrolment_request_key']);
         redirect('/student/enrolment_confirmation.php?ref=' . rawurlencode($reference));
@@ -36,6 +37,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
+$programme = db_one('SELECT code,name FROM programmes WHERE id=?', [(int) $student['programme_id']]);
 $period = active_enrolment_period($student);
 $current_semester = $period
     ? ['id' => $period['semester_id'], 'academic_year' => $period['academic_year'], 'name' => $period['semester_name']]
@@ -43,6 +45,23 @@ $current_semester = $period
 $offerings = $period && $student['curriculum_id']
     ? available_enrolment_offerings($student, $period)
     : [];
+$offerings_by_course = [];
+foreach ($offerings as $offering) {
+    $course_id = (int) $offering['course_id'];
+    $has_space = $offering['max_capacity'] === null
+        || (int) $offering['enrolled_count'] < (int) $offering['max_capacity'];
+    $current = $offerings_by_course[$course_id] ?? null;
+    $current_has_space = $current && ($current['max_capacity'] === null
+        || (int) $current['enrolled_count'] < (int) $current['max_capacity']);
+    if (!$current || ($has_space && !$current_has_space)) {
+        $offerings_by_course[$course_id] = $offering;
+    }
+}
+$offerings = array_values($offerings_by_course);
+$elective_offering_count = count(array_filter(
+    $offerings,
+    static fn($offering) => $offering['category'] === 'elective'
+));
 $existing = $current_semester
     ? current_semester_enrolments((int) $student['id'], (int) $current_semester['id'])
     : [];
@@ -79,14 +98,17 @@ include __DIR__ . '/../includes/sidebar.php';
     <div class="page-content">
         <?php if ($flash): ?><div class="alert alert-<?= e($flash['type']) ?>"><?= e($flash['message']) ?></div><?php endif; ?>
         <div class="d-flex justify-content-between align-items-start mb-4">
-            <div><h1 class="h4 mb-1">Course Enrolment</h1><p class="text-muted mb-0">Review eligible offerings, choose your courses and submit for automatic validation.</p></div>
+            <div><h1 class="h4 mb-1">Course Enrolment</h1><p class="text-muted mb-0">Only units mapped to your programme, curriculum year and semester, and the admin-selected current period are shown. Rank electives by preference.</p></div>
             <?php if ($period): ?><span class="badge text-bg-success">REGISTRATION OPEN</span><?php endif; ?>
         </div>
 
         <?php if ($current_semester): ?>
-            <div class="card p-3 mb-4 d-flex flex-row justify-content-between align-items-center">
-                <div><small class="text-muted">ACADEMIC PERIOD</small><div class="fw-semibold"><?= e($current_semester['academic_year'] . ' · ' . $current_semester['name']) ?></div></div>
-                <?php if ($period): ?><div class="text-end"><small class="text-muted">Closes (EAT)</small><div class="fw-semibold"><?= e(quiz_format_local_datetime($period['closes_at'], 'd F Y, g:i A')) ?></div></div><?php endif; ?>
+            <div class="card p-3 mb-4">
+                <div class="row g-3 align-items-center">
+                    <div class="col-md-4"><small class="text-muted">PROGRAMME</small><div class="fw-semibold"><?= e(($programme['code'] ?? '') . ' · ' . ($programme['name'] ?? '')) ?></div></div>
+                    <div class="col-md-4"><small class="text-muted">CURRENT ACADEMIC PERIOD</small><div class="fw-semibold"><?= e($current_semester['academic_year'] . ' · ' . $current_semester['name']) ?></div></div>
+                    <?php if ($period): ?><div class="col-md-4 text-md-end"><small class="text-muted">ENROLMENT CLOSES (EAT)</small><div class="fw-semibold"><?= e(quiz_format_local_datetime($period['closes_at'], 'd F Y, g:i A')) ?></div></div><?php endif; ?>
+                </div>
             </div>
         <?php endif; ?>
 
@@ -100,15 +122,15 @@ include __DIR__ . '/../includes/sidebar.php';
                 <input type="hidden" name="idempotency_key" value="<?= e($_SESSION['enrolment_request_key']) ?>">
                 <div class="card p-4 mb-4">
                     <div class="d-flex justify-content-between align-items-center mb-3">
-                        <div><h2 class="h5 mb-1"><?= e($student['current_year']) ?><?= (int)$student['current_year'] === 1 ? 'st' : ((int)$student['current_year'] === 2 ? 'nd' : ((int)$student['current_year'] === 3 ? 'rd' : 'th')) ?> Year courses</h2><small class="text-muted">Compulsory courses are included automatically. Select your electives.</small></div>
-                        <span class="badge text-bg-light"><?= count($offerings) ?> offerings</span>
+                        <div><h2 class="h5 mb-1"><?= e($student['current_year']) ?><?= (int)$student['current_year'] === 1 ? 'st' : ((int)$student['current_year'] === 2 ? 'nd' : ((int)$student['current_year'] === 3 ? 'rd' : 'th')) ?> Year courses</h2><small class="text-muted d-block mb-1">Curriculum semester <?= e($student['current_semester']) ?> · <?= e($current_semester['academic_year'].' '.$current_semester['name']) ?></small><small class="text-muted">Compulsory units are included automatically. Rank electives from 1 (first choice) onward; eligible choices are allocated in that order.</small></div>
+                        <span class="badge text-bg-light"><?= count($offerings) ?> course unit(s)</span>
                     </div>
                     <?php if (!$offerings): ?>
-                        <div class="empty-state py-4"><i class="bi bi-journal-x"></i><p class="mt-2 mb-0">No course offerings are configured for your curriculum and study level.</p></div>
+                        <div class="empty-state py-4"><i class="bi bi-journal-x"></i><p class="mt-2 mb-0">No course units are configured for your programme and curriculum semester in the current academic period. Contact the Academic Registrar if this looks incorrect.</p></div>
                     <?php else: ?>
                         <div class="table-responsive">
                             <table class="table align-middle">
-                                <thead><tr><th>Course</th><th>Credit units</th><th>Category</th><th>Availability</th><th class="text-end">Select</th></tr></thead>
+                                <thead><tr><th>Course unit</th><th>Credit units</th><th>Category</th><th>Availability</th><th>Priority</th><th class="text-end">Select</th></tr></thead>
                                 <tbody>
                                 <?php foreach ($offerings as $offering): ?>
                                     <?php
@@ -116,7 +138,6 @@ include __DIR__ . '/../includes/sidebar.php';
                                     $available_places = $offering['max_capacity'] === null
                                         ? null
                                         : max(0, (int) $offering['max_capacity'] - (int) $offering['enrolled_count']);
-                                    $required = $offering['category'] === 'compulsory' && !$already_enrolled;
                                     $disabled = $already_enrolled || $available_places === 0;
                                     ?>
                                     <tr>
@@ -129,10 +150,21 @@ include __DIR__ . '/../includes/sidebar.php';
                                             <?php elseif ($available_places !== null): ?><?= $available_places ?> place(s) remaining
                                             <?php else: ?>Open<?php endif; ?>
                                         </td>
+                                        <td>
+                                            <?php if ($offering['category'] === 'compulsory'): ?>
+                                                <span class="text-muted"><?= $already_enrolled ? '—' : 'Automatic' ?></span>
+                                            <?php else: ?>
+                                                <select class="form-select form-select-sm js-offering-priority" name="offering_priorities[<?= (int) $offering['offering_id'] ?>]" aria-label="Priority for <?= e($offering['code']) ?>" <?= $disabled ? 'disabled' : '' ?>>
+                                                    <option value="">Set priority</option>
+                                                    <?php for ($rank = 1; $rank <= $elective_offering_count; $rank++): ?>
+                                                        <option value="<?= $rank ?>"><?= $rank === 1 ? '1 · First choice' : (string) $rank ?></option>
+                                                    <?php endfor; ?>
+                                                </select>
+                                            <?php endif; ?>
+                                        </td>
                                         <td class="text-end">
-                                            <?php if ($required): ?>
-                                                <input type="hidden" name="offering_ids[]" value="<?= (int) $offering['offering_id'] ?>" class="js-required-credit" data-credits="<?= e($offering['credit_units']) ?>">
-                                                <input class="form-check-input" type="checkbox" checked disabled aria-label="Required course selected">
+                                            <?php if ($offering['category'] === 'compulsory'): ?>
+                                                <span class="badge text-bg-primary"><?= $already_enrolled ? 'Enrolled' : 'Required' ?></span>
                                             <?php else: ?>
                                                 <input class="form-check-input js-offering-choice" type="checkbox" name="offering_ids[]" value="<?= (int) $offering['offering_id'] ?>"
                                                        data-credits="<?= e($offering['credit_units']) ?>" <?= $disabled ? 'disabled' : '' ?>
@@ -150,10 +182,10 @@ include __DIR__ . '/../includes/sidebar.php';
                 <div class="row g-3 align-items-stretch mb-4">
                     <div class="col-md-4"><div class="card p-3 h-100"><small class="text-muted">ALREADY ENROLLED</small><strong class="h4 mb-0"><?= count($existing) ?> course(s)</strong></div></div>
                     <div class="col-md-4"><div class="card p-3 h-100"><small class="text-muted">CREDIT-UNIT RANGE</small><strong class="h4 mb-0"><?= e($period['minimum_credit_units']) ?>–<?= e($period['maximum_credit_units']) ?></strong></div></div>
-                    <div class="col-md-4"><div class="card p-3 h-100"><small class="text-muted">SELECTED TOTAL</small><strong class="h4 mb-0"><span id="selected-credits"><?= e($preselected_credit_total) ?></span> units</strong></div></div>
+                    <div class="col-md-4"><div class="card p-3 h-100"><small class="text-muted">PREFERRED TOTAL</small><strong class="h4 mb-0"><span id="selected-credits"><?= e($preselected_credit_total) ?></span> units</strong></div></div>
                 </div>
                 <div class="d-flex justify-content-between align-items-center mb-5">
-                    <small class="text-muted">All selections are validated together. If any rule fails, no new course is confirmed.</small>
+                    <small class="text-muted">Eligible electives are considered in priority order. Full courses and choices beyond your credit limit are skipped. The minimum credit requirement still applies.</small>
                     <button class="btn btn-maroon" type="submit" <?= !$offerings ? 'disabled' : '' ?>><i class="bi bi-send-check me-1"></i> Submit Enrolment</button>
                 </div>
             </form>
@@ -179,13 +211,78 @@ include __DIR__ . '/../includes/sidebar.php';
     </div>
 </main>
 <script>
-document.querySelectorAll('.js-offering-choice').forEach(function (choice) {
+var offeringChoices = Array.from(document.querySelectorAll('.js-offering-choice'));
+function getPriorityField(choice) {
+    return choice.closest('tr').querySelector('.js-offering-priority');
+}
+function normalizePriorities() {
+    var selectedChoices = offeringChoices.filter(function (choice) {
+        return choice.checked;
+    });
+    var used = {};
+    selectedChoices.forEach(function (choice) {
+        var field = getPriorityField(choice);
+        if (!field.value || used[field.value]) {
+            field.value = '';
+        } else {
+            used[field.value] = true;
+        }
+    });
+    selectedChoices.forEach(function (choice) {
+        var field = getPriorityField(choice);
+        if (!field.value) {
+            for (var rank = 1; rank <= selectedChoices.length; rank++) {
+                if (!used[String(rank)]) {
+                    field.value = String(rank);
+                    used[String(rank)] = true;
+                    break;
+                }
+            }
+        }
+    });
+    selectedChoices.sort(function (left, right) {
+        return Number(getPriorityField(left).value) - Number(getPriorityField(right).value);
+    });
+    selectedChoices.forEach(function (choice, index) {
+        var field = getPriorityField(choice);
+        field.value = String(index + 1);
+        field.dataset.previousRank = field.value;
+    });
+}
+function updatePreferredCredits() {
+    var total = <?= json_encode((float) $preselected_credit_total) ?>;
+    offeringChoices.filter(function (choice) {
+        return choice.checked;
+    }).forEach(function (choice) {
+        total += Number(choice.dataset.credits || 0);
+    });
+    document.getElementById('selected-credits').textContent = total.toFixed(1).replace(/\.0$/, '');
+}
+offeringChoices.forEach(function (choice) {
+    var field = getPriorityField(choice);
+    field.disabled = choice.disabled || !choice.checked;
+    field.required = choice.checked;
     choice.addEventListener('change', function () {
-        var total = <?= json_encode((float) $preselected_credit_total) ?>;
-        document.querySelectorAll('.js-offering-choice:checked').forEach(function (selected) {
-            total += Number(selected.dataset.credits || 0);
+        field.disabled = choice.disabled || !choice.checked;
+        field.required = choice.checked;
+        if (!choice.checked) {
+            field.value = '';
+            field.dataset.previousRank = '';
+        }
+        normalizePriorities();
+        updatePreferredCredits();
+    });
+    field.addEventListener('change', function () {
+        var previousRank = field.dataset.previousRank;
+        offeringChoices.forEach(function (otherChoice) {
+            if (otherChoice !== choice && otherChoice.checked) {
+                var otherField = getPriorityField(otherChoice);
+                if (otherField.value === field.value) {
+                    otherField.value = previousRank || '';
+                }
+            }
         });
-        document.getElementById('selected-credits').textContent = total.toFixed(1).replace(/\.0$/, '');
+        normalizePriorities();
     });
 });
 </script>

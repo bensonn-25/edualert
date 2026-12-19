@@ -19,17 +19,126 @@ include __DIR__.'/../includes/header.php';
 include __DIR__.'/../includes/sidebar.php';
 ?>
 <main class="main-shell">
-<header class="topbar"><div class="d-flex align-items-center gap-2"><button class="btn d-lg-none" onclick="toggleSidebar()"><i class="bi bi-list"></i></button><strong><?=e($page_title)?></strong></div><div class="user-chip"><div class="initials"><?=e($initials)?></div><strong><?=e($full_name)?></strong></div></header>
-<div class="page-content">
-<h1 class="h4 mb-4">Welcome back, <?=e($full_name)?></h1>
-<div class="row g-3 mb-4">
-<div class="col-sm-6 col-xl-4"><div class="card stat-card"><div class="stat-icon purple"><i class="bi bi-person-check"></i></div><div><h2 class="h3 mb-0"><?=$active_students?></h2><small>Active Students</small></div></div></div>
-<div class="col-sm-6 col-xl-4"><div class="card stat-card"><div class="stat-icon green"><i class="bi bi-journal-check"></i></div><div><h2 class="h3 mb-0"><?=$active_enrolments?></h2><small>Active Enrolments</small></div></div></div>
-<div class="col-sm-6 col-xl-4"><div class="card stat-card"><div class="stat-icon yellow"><i class="bi bi-arrow-repeat"></i></div><div><h2 class="h3 mb-0"><?=$pending_retakes?></h2><small><a href="<?=e(BASE_URL.'/academic_registrar/retakes.php?status=pending')?>">Pending Retake Reviews</a></small></div></div></div>
-<div class="col-sm-6 col-xl-4"><div class="card stat-card"><div class="stat-icon blue"><i class="bi bi-clipboard-check"></i></div><div><h2 class="h3 mb-0"><?=$pending_marks?></h2><small><a href="<?=e(BASE_URL.'/academic_registrar/marks.php')?>">Marks Awaiting Approval</a></small></div></div></div>
-<div class="col-sm-6 col-xl-4"><div class="card stat-card"><div class="stat-icon red"><i class="bi bi-exclamation-circle"></i></div><div><h2 class="h3 mb-0"><?=$incomplete?></h2><small>Incomplete Results</small></div></div></div>
-<div class="col-sm-6 col-xl-4"><div class="card stat-card"><div class="stat-icon purple"><i class="bi bi-send-check"></i></div><div><h2 class="h3 mb-0"><?=$published?></h2><small><a href="<?=e(BASE_URL.'/academic_registrar/publication.php')?>">Published Results</a></small></div></div></div>
-</div>
-<div class="row g-3"><div class="col-lg-7"><section class="card p-4"><h2 class="h5">Recent Academic Activities</h2><div class="table-responsive"><table class="table"><thead><tr><th>Activity</th><th>Details</th><th>Date</th></tr></thead><tbody><?php foreach($recent as $row):?><tr><td><?=e(ucwords(str_replace('_',' ',$row['action'])))?></td><td><?=e($row['details'])?></td><td><?=e(date('d M Y H:i',strtotime($row['created_at'])))?></td></tr><?php endforeach;?></tbody></table></div></section></div><div class="col-lg-5"><section class="card p-4"><h2 class="h5">Pending Academic Tasks</h2><div class="list-group"><a class="list-group-item list-group-item-action" href="<?=e(BASE_URL.'/academic_registrar/retakes.php?status=pending')?>">Pending retake reviews <span class="badge bg-warning float-end"><?=$pending_retakes?></span></a><a class="list-group-item list-group-item-action" href="<?=e(BASE_URL.'/academic_registrar/marks.php')?>">Submitted marks <span class="badge bg-primary float-end"><?=$pending_marks?></span></a><a class="list-group-item list-group-item-action" href="<?=e(BASE_URL.'/academic_registrar/results.php')?>">Incomplete results <span class="badge bg-danger float-end"><?=$incomplete?></span></a></div></section></div></div>
-</div></main>
+    <header class="topbar registrar-topbar">
+        <div class="d-flex align-items-center gap-2">
+            <button class="btn d-lg-none" type="button" aria-label="Open navigation" onclick="toggleSidebar()"><i class="bi bi-list"></i></button>
+            <div class="registrar-topbar-brand">
+                <span class="registrar-brand-icon"><i class="bi bi-building-check" aria-hidden="true"></i></span>
+                <div><strong>Academic Registry</strong><small>Operations overview</small></div>
+            </div>
+        </div>
+        <div class="registrar-user">
+            <img src="<?=e(profile_picture_src($current_user))?>" alt="" class="registrar-user-avatar">
+            <div><strong><?=e($full_name)?></strong><small>Academic Registrar</small></div>
+        </div>
+    </header>
+
+    <div class="page-content registrar-dashboard">
+        <section class="registrar-welcome" aria-labelledby="registrar-welcome-title">
+            <div>
+                <span class="registrar-eyebrow">ACADEMIC REGISTRY · CONTROL CENTER</span>
+                <h1 id="registrar-welcome-title">Welcome back, <?=e($full_name)?></h1>
+                <p>Monitor student records, enrolment activity, marks, and results from one place.</p>
+                <div class="registrar-welcome-actions">
+                    <a class="btn btn-light" href="<?=e(BASE_URL.'/academic_registrar/students.php')?>"><i class="bi bi-person-vcard me-2" aria-hidden="true"></i>Student records</a>
+                    <a class="btn registrar-welcome-secondary" href="<?=e(BASE_URL.'/academic_registrar/enrolment_periods.php')?>"><i class="bi bi-calendar2-check me-2" aria-hidden="true"></i>Manage enrolment</a>
+                </div>
+            </div>
+            <div class="registrar-date">
+                <span><i class="bi bi-calendar3 me-2" aria-hidden="true"></i>Today</span>
+                <strong><?=e(date('l'))?></strong>
+                <small><?=e(date('d F Y'))?></small>
+            </div>
+        </section>
+
+        <section class="registrar-metrics" aria-label="Academic overview">
+            <a class="card registrar-metric" href="<?=e(BASE_URL.'/academic_registrar/students.php')?>">
+                <span class="registrar-metric-icon"><i class="bi bi-people" aria-hidden="true"></i></span>
+                <span class="registrar-metric-content"><small>Active students</small><strong><?=number_format($active_students)?></strong><span>View student records <i class="bi bi-arrow-up-right" aria-hidden="true"></i></span></span>
+            </a>
+            <a class="card registrar-metric" href="<?=e(BASE_URL.'/academic_registrar/registration.php')?>">
+                <span class="registrar-metric-icon"><i class="bi bi-journal-check" aria-hidden="true"></i></span>
+                <span class="registrar-metric-content"><small>Active enrolments</small><strong><?=number_format($active_enrolments)?></strong><span>Course registration <i class="bi bi-arrow-up-right" aria-hidden="true"></i></span></span>
+            </a>
+            <a class="card registrar-metric" href="<?=e(BASE_URL.'/academic_registrar/marks.php')?>">
+                <span class="registrar-metric-icon needs-attention"><i class="bi bi-clipboard-check" aria-hidden="true"></i></span>
+                <span class="registrar-metric-content"><small>Marks awaiting review</small><strong><?=number_format($pending_marks)?></strong><span>Open marks approval <i class="bi bi-arrow-up-right" aria-hidden="true"></i></span></span>
+            </a>
+            <a class="card registrar-metric" href="<?=e(BASE_URL.'/academic_registrar/results.php')?>">
+                <span class="registrar-metric-icon needs-attention"><i class="bi bi-exclamation-circle" aria-hidden="true"></i></span>
+                <span class="registrar-metric-content"><small>Incomplete results</small><strong><?=number_format($incomplete)?></strong><span>Review final results <i class="bi bi-arrow-up-right" aria-hidden="true"></i></span></span>
+            </a>
+        </section>
+
+        <div class="registrar-content-grid">
+            <section class="card registrar-panel" aria-labelledby="registrar-priority-title">
+                <div class="registrar-panel-heading">
+                    <div><span class="registrar-section-label">ACTION REQUIRED</span><h2 id="registrar-priority-title">Priority queue</h2><p>Items that may need your review.</p></div>
+                    <span class="registrar-panel-icon"><i class="bi bi-inboxes" aria-hidden="true"></i></span>
+                </div>
+                <div class="registrar-priority-list">
+                    <a class="registrar-priority-item" href="<?=e(BASE_URL.'/academic_registrar/marks.php')?>">
+                        <span class="registrar-priority-icon"><i class="bi bi-clipboard-check" aria-hidden="true"></i></span>
+                        <span class="registrar-priority-copy"><strong>Submitted marks</strong><small>Mark sheets waiting for approval</small></span>
+                        <span class="registrar-count <?=$pending_marks===0?'clear':''?>"><?=number_format($pending_marks)?></span>
+                        <i class="bi bi-chevron-right registrar-priority-arrow" aria-hidden="true"></i>
+                    </a>
+                    <a class="registrar-priority-item" href="<?=e(BASE_URL.'/academic_registrar/results.php')?>">
+                        <span class="registrar-priority-icon"><i class="bi bi-bar-chart-line" aria-hidden="true"></i></span>
+                        <span class="registrar-priority-copy"><strong>Incomplete results</strong><small>Results requiring completion or approval</small></span>
+                        <span class="registrar-count <?=$incomplete===0?'clear':''?>"><?=number_format($incomplete)?></span>
+                        <i class="bi bi-chevron-right registrar-priority-arrow" aria-hidden="true"></i>
+                    </a>
+                    <a class="registrar-priority-item" href="<?=e(BASE_URL.'/academic_registrar/retakes.php?status=pending')?>">
+                        <span class="registrar-priority-icon"><i class="bi bi-arrow-repeat" aria-hidden="true"></i></span>
+                        <span class="registrar-priority-copy"><strong>Retake reviews</strong><small>Requests awaiting authorization</small></span>
+                        <span class="registrar-count <?=$pending_retakes===0?'clear':''?>"><?=number_format($pending_retakes)?></span>
+                        <i class="bi bi-chevron-right registrar-priority-arrow" aria-hidden="true"></i>
+                    </a>
+                </div>
+                <div class="registrar-published">
+                    <span class="registrar-published-icon"><i class="bi bi-send-check" aria-hidden="true"></i></span>
+                    <span class="registrar-published-total"><small>Results published</small><strong><?=number_format($published)?></strong></span>
+                    <a href="<?=e(BASE_URL.'/academic_registrar/publication.php')?>">Manage publication <i class="bi bi-arrow-right ms-1" aria-hidden="true"></i></a>
+                </div>
+            </section>
+
+            <section class="card registrar-panel" aria-labelledby="registrar-operations-title">
+                <div class="registrar-panel-heading">
+                    <div><span class="registrar-section-label">SHORTCUTS</span><h2 id="registrar-operations-title">Academic operations</h2><p>Go directly to common tasks.</p></div>
+                </div>
+                <div class="registrar-shortcuts">
+                    <a href="<?=e(BASE_URL.'/academic_registrar/registration.php')?>"><i class="bi bi-card-checklist" aria-hidden="true"></i><span><strong>Course registration</strong><small>Review student enrolments</small></span><i class="bi bi-arrow-up-right" aria-hidden="true"></i></a>
+                    <a href="<?=e(BASE_URL.'/academic_registrar/enrolment_periods.php')?>"><i class="bi bi-calendar2-check" aria-hidden="true"></i><span><strong>Enrolment periods</strong><small>Set dates and credit limits</small></span><i class="bi bi-arrow-up-right" aria-hidden="true"></i></a>
+                    <a href="<?=e(BASE_URL.'/academic_registrar/progression.php')?>"><i class="bi bi-mortarboard" aria-hidden="true"></i><span><strong>Academic progression</strong><small>Review student progression</small></span><i class="bi bi-arrow-up-right" aria-hidden="true"></i></a>
+                    <a href="<?=e(BASE_URL.'/academic_registrar/reports.php')?>"><i class="bi bi-file-earmark-bar-graph" aria-hidden="true"></i><span><strong>Academic reports</strong><small>Explore academic summaries</small></span><i class="bi bi-arrow-up-right" aria-hidden="true"></i></a>
+                </div>
+            </section>
+        </div>
+
+        <section class="card registrar-panel registrar-activity" aria-labelledby="registrar-activity-title">
+            <div class="registrar-panel-heading">
+                <div><span class="registrar-section-label">AUDIT TRAIL</span><h2 id="registrar-activity-title">Recent academic activity</h2><p>Latest actions recorded across the portal.</p></div>
+            </div>
+            <?php if($recent):?>
+                <div class="table-responsive">
+                    <table class="table registrar-activity-table align-middle mb-0">
+                        <thead><tr><th scope="col">Activity</th><th scope="col">Details</th><th scope="col">Date and time</th></tr></thead>
+                        <tbody>
+                            <?php foreach($recent as $row):?>
+                                <tr>
+                                    <td><span class="registrar-activity-name"><i class="bi bi-dot" aria-hidden="true"></i><?=e(ucwords(str_replace('_',' ',$row['action'])))?></span></td>
+                                    <td><?=e($row['details']??'—')?></td>
+                                    <td class="registrar-activity-date"><?=e(date('d M Y H:i',strtotime($row['created_at'])))?></td>
+                                </tr>
+                            <?php endforeach;?>
+                        </tbody>
+                    </table>
+                </div>
+            <?php else:?>
+                <div class="registrar-activity-empty"><i class="bi bi-clock-history" aria-hidden="true"></i><strong>No recent activity</strong><span>Academic actions will appear here as they are recorded.</span></div>
+            <?php endif;?>
+        </section>
+    </div>
+</main>
 <?php include __DIR__.'/../includes/footer.php'; ?>

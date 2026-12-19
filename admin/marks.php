@@ -233,7 +233,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
                 }
                 $approvers=db_all(
                     'SELECT id FROM users
-                     WHERE role="admin" AND status="active" AND can_approve_marks=1 AND id<>?',
+                     WHERE role="academic_registrar" AND status="active" AND can_approve_marks=1 AND id<>?',
                     [(int)current_user()['id']]
                 );
                 if(!$approvers){

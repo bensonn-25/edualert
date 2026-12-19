@@ -23,9 +23,7 @@ if (!$material || $material_id < 1) {
 
 $role = (string) ($user['role'] ?? '');
 $authorized = false;
-if ($role === 'admin') {
-    $authorized = true;
-} elseif ($role === 'lecturer') {
+if ($role === 'lecturer') {
     $authorized = (int) $material['lecturer_id'] === (int) $user['id'];
 } elseif ($role === 'student' && $version_id === 0) {
     $student = current_student();

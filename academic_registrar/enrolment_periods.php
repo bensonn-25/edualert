@@ -44,6 +44,8 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
             throw new DomainException('Choose a valid enrolment period status.');
         }
 
+        $pdo=db();
+        $pdo->beginTransaction();
         db_run(
             'INSERT INTO enrolment_periods
              (semester_id,programme_id,opens_at,closes_at,minimum_credit_units,maximum_credit_units,status,created_by)
@@ -57,8 +59,12 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
             ]
         );
         audit_log((int)current_user()['id'],'enrolment_period_saved','Updated enrolment period for programme '.$programme_raw);
+        $pdo->commit();
         flash('success','Enrolment period saved.');
     }catch(Throwable $error){
+        if(isset($pdo)&&$pdo->inTransaction()){
+            $pdo->rollBack();
+        }
         error_log($error->getMessage());
         flash('danger',$error instanceof DomainException?$error->getMessage():'Enrolment period could not be saved.');
     }

@@ -46,13 +46,25 @@ function require_role(string $role): void
         $target = '/' . $_SESSION['role'] . '/dashboard.php';
         redirect($target);
     }
+
+    if ($role === 'admin') {
+        $allowed_admin_pages = [
+            parse_url(BASE_URL.'/admin/dashboard.php', PHP_URL_PATH),
+            parse_url(BASE_URL.'/admin/users.php', PHP_URL_PATH),
+        ];
+        $current_path = parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH) ?: '';
+        if (!in_array($current_path, $allowed_admin_pages, true)) {
+            http_response_code(403);
+            exit('This administrator account is limited to user and permission management.');
+        }
+    }
 }
 
-/** Require an administrator explicitly authorized to approve academic marks. */
+/** Require a legacy Academic Registrar explicitly authorized to approve academic marks. */
 function require_mark_approval_permission(): void
 {
     require_login();
-    if (!in_array(($_SESSION['role'] ?? ''),['admin','academic_registrar'],true)) {
+    if (($_SESSION['role'] ?? '') !== 'academic_registrar') {
         redirect('/' . ($_SESSION['role'] ?? 'login') . '/dashboard.php');
     }
     $user=current_user();

@@ -50,7 +50,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
     redirect('/student/course.php?id='.$offering_id.'&tab=materials');
 }
 $tab=$_GET['tab']??'materials';
-if(!in_array($tab,['overview','topics','materials','assignments','assessments','marks'],true)){$tab='materials';}
+if(!in_array($tab,['overview','topics','materials','assignments','assessments','marks','sessions','announcements'],true)){$tab='materials';}
 $topics=db_all(
     'SELECT * FROM course_topics
      WHERE offering_id=? AND status="published" AND (available_at IS NULL OR available_at<=NOW())
@@ -108,6 +108,22 @@ $online_quizzes=db_all(
     [(int)$student['id'],$offering_id]
 );
 $marks=db_all('SELECT a.title,a.type,a.max_marks,am.marks_obtained,am.status FROM assessment_marks am JOIN assessments a ON a.id=am.assessment_id JOIN enrolments e ON e.id=am.enrolment_id WHERE e.student_id=? AND a.offering_id=? AND am.approval_status="published"',[$student['id'],$offering_id]);
+$learning_sessions=db_all(
+    'SELECT ls.*,ct.title AS topic_title
+     FROM learning_sessions ls
+     LEFT JOIN course_topics ct ON ct.id=ls.topic_id
+     WHERE ls.offering_id=? AND ls.status="scheduled" AND ls.session_date>=CURDATE()
+     ORDER BY ls.session_date,ls.start_time',
+    [$offering_id]
+);
+$announcements=db_all(
+    'SELECT ca.*,u.first_name,u.last_name
+     FROM course_announcements ca
+     JOIN users u ON u.id=ca.lecturer_id
+     WHERE ca.offering_id=? AND ca.publication_status="published"
+     ORDER BY ca.published_at DESC,ca.created_at DESC',
+    [$offering_id]
+);
 $page_title=$course['code'];
 include __DIR__.'/../includes/header.php';
 include __DIR__.'/../includes/sidebar.php';
@@ -124,6 +140,8 @@ include __DIR__.'/../includes/sidebar.php';
 <li class="nav-item"><a class="nav-link <?=$tab==='assignments'?'active':''?>" href="?id=<?=$offering_id?>&tab=assignments">Assignments</a></li>
 <li class="nav-item"><a class="nav-link <?=$tab==='assessments'?'active':''?>" href="?id=<?=$offering_id?>&tab=assessments">Quizzes & Assessments</a></li>
 <li class="nav-item"><a class="nav-link <?=$tab==='marks'?'active':''?>" href="?id=<?=$offering_id?>&tab=marks">My Marks</a></li>
+<li class="nav-item"><a class="nav-link <?=$tab==='sessions'?'active':''?>" href="?id=<?=$offering_id?>&tab=sessions">Sessions</a></li>
+<li class="nav-item"><a class="nav-link <?=$tab==='announcements'?'active':''?>" href="?id=<?=$offering_id?>&tab=announcements">Announcements</a></li>
 </ul>
 <div class="card p-4">
 <?php if($tab==='overview'):?>
@@ -150,6 +168,16 @@ include __DIR__.'/../includes/sidebar.php';
 <h2 class="h5 mt-4">Uploaded Assessments</h2>
 <?php if(!$assessments):?><div class="empty-state">No quizzes or assessments yet.</div><?php endif;?>
 <?php foreach($assessments as $a):?><div class="border-bottom py-3"><div class="d-flex align-items-center justify-content-between"><strong><?=e($a['title'])?></strong><span class="badge bg-secondary"><?=e(strtoupper($a['type']))?></span></div><div class="small text-muted mt-1"><?=e($a['due_at']?'Due '.date('d M Y, H:i',strtotime($a['due_at'])):'No due date')?> · <?=e($a['max_marks'])?> marks · <?=e($a['weight'])?>% weight</div><?php if(!empty($a['file_path'])):?><a class="small d-block mt-1" href="<?=e(BASE_URL.'/assessment_download.php?kind=assessment&id='.(int)$a['id'])?>"><i class="bi bi-download me-1"></i><?=e($a['file_name']?:'Download assessment file')?></a><?php endif;?></div><?php endforeach;?>
+<?php elseif($tab==='sessions'):?>
+<h2 class="h5">Upcoming learning sessions</h2>
+<?php if(!$learning_sessions):?><div class="empty-state">No upcoming learning sessions are scheduled.</div><?php else:?>
+<?php foreach($learning_sessions as $session):?><article class="border-bottom py-3"><div class="d-flex justify-content-between align-items-start gap-3"><div><strong><?=e($session['title'])?></strong><div class="small text-muted"><?=e(ucfirst($session['session_type']))?> · <?=e(date('d M Y',strtotime($session['session_date'])))?> · <?=e(substr($session['start_time'],0,5).'–'.substr($session['end_time'],0,5))?><?=$session['topic_title']?' · '.e($session['topic_title']):''?></div><?php if($session['description']):?><div class="mt-1"><?=nl2br(e($session['description']))?></div><?php endif;?><?php if($session['venue']):?><div class="small">Venue: <?=e($session['venue'])?></div><?php endif;?></div><?php if($session['meeting_link']):?><a class="btn btn-sm btn-outline-secondary" href="<?=e($session['meeting_link'])?>" target="_blank" rel="noopener noreferrer">Join</a><?php endif;?></div></article><?php endforeach;?>
+<?php endif;?>
+<?php elseif($tab==='announcements'):?>
+<h2 class="h5">Course announcements</h2>
+<?php if(!$announcements):?><div class="empty-state">No announcements have been published for this course.</div><?php else:?>
+<?php foreach($announcements as $announcement):?><article class="border-bottom py-3"><strong><?=e($announcement['title'])?></strong><div class="small text-muted">By <?=e($announcement['first_name'].' '.$announcement['last_name'])?><?=!empty($announcement['published_at'])?' · '.e(date('d M Y, H:i',strtotime($announcement['published_at']))):''?></div><div class="mt-2"><?=nl2br(e($announcement['message']))?></div></article><?php endforeach;?>
+<?php endif;?>
 <?php else:?><div class="table-responsive"><table class="table"><tr><th>Assessment</th><th>Type</th><th>Mark</th><th>Status</th></tr><?php foreach($marks as $m):?><tr><td><?=e($m['title'])?></td><td><?=e(ucfirst($m['type']))?></td><td><?=e($m['marks_obtained'])?> / <?=e($m['max_marks'])?></td><td><?=e(ucfirst($m['status']))?></td></tr><?php endforeach;?></table><?php if(!$marks):?><div class="empty-state">No marks published yet.</div><?php endif;?></div><?php endif;?>
 </div>
 </div>

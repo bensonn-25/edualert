@@ -3,7 +3,7 @@ USE edualert;
 
 CREATE TABLE users (
     id INT AUTO_INCREMENT PRIMARY KEY,
-    role ENUM('student','lecturer','advisor','admin','academic_registrar') NOT NULL,
+    role ENUM('student','lecturer','advisor','admin','academic_registrar','registrar') NOT NULL,
     username VARCHAR(50) NOT NULL UNIQUE,
     email VARCHAR(120) NOT NULL UNIQUE,
     password_hash VARCHAR(255) NOT NULL,
@@ -19,6 +19,17 @@ CREATE TABLE users (
     can_authorize_retakes TINYINT(1) NOT NULL DEFAULT 0,
     can_manage_profile_pictures TINYINT(1) NOT NULL DEFAULT 0,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE user_permissions (
+    user_id INT NOT NULL,
+    permission VARCHAR(50) NOT NULL,
+    granted_by INT NULL,
+    granted_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (user_id, permission),
+    INDEX (permission, user_id),
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    FOREIGN KEY (granted_by) REFERENCES users(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE faculties (
@@ -149,6 +160,68 @@ CREATE TABLE semesters (
     is_current TINYINT(1) DEFAULT 0
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+CREATE TABLE academic_calendars (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    semester_id INT NOT NULL UNIQUE,
+    year_start DATE NOT NULL,
+    year_end DATE NOT NULL,
+    registration_open DATETIME NOT NULL,
+    registration_close DATETIME NOT NULL,
+    lecture_start DATE NOT NULL,
+    lecture_end DATE NOT NULL,
+    exam_start DATE NOT NULL,
+    exam_end DATE NOT NULL,
+    marks_deadline DATE NOT NULL,
+    results_release DATE NULL,
+    retake_reg_deadline DATE NULL,
+    supp_exam_start DATE NULL,
+    status ENUM('draft','pending_approval','published','archived') NOT NULL DEFAULT 'draft',
+    created_by INT NOT NULL,
+    published_by INT NULL,
+    published_at DATETIME NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (semester_id) REFERENCES semesters(id),
+    FOREIGN KEY (created_by) REFERENCES users(id),
+    FOREIGN KEY (published_by) REFERENCES users(id),
+    INDEX (status, year_start, year_end)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE registration_windows (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    calendar_id INT NOT NULL,
+    programme_id INT NULL,
+    study_year TINYINT NULL,
+    opening_datetime DATETIME NOT NULL,
+    closing_datetime DATETIME NOT NULL,
+    created_by INT NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (calendar_id) REFERENCES academic_calendars(id),
+    FOREIGN KEY (programme_id) REFERENCES programmes(id),
+    FOREIGN KEY (created_by) REFERENCES users(id),
+    INDEX (calendar_id, programme_id, study_year),
+    INDEX (opening_datetime, closing_datetime)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE registration_exceptions (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    student_id INT NOT NULL,
+    calendar_id INT NOT NULL,
+    extended_until DATETIME NOT NULL,
+    reason VARCHAR(255) NOT NULL,
+    approved_by INT NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (student_id, calendar_id),
+    FOREIGN KEY (student_id) REFERENCES students(id),
+    FOREIGN KEY (calendar_id) REFERENCES academic_calendars(id),
+    FOREIGN KEY (approved_by) REFERENCES users(id),
+    INDEX (calendar_id, extended_until)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE system_settings (
+    setting_key VARCHAR(60) PRIMARY KEY,
+    setting_value VARCHAR(255) NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 CREATE TABLE enrolment_periods (
     id INT AUTO_INCREMENT PRIMARY KEY,
     semester_id INT NOT NULL,
@@ -212,6 +285,7 @@ CREATE TABLE enrolment_submission_items (
     id INT AUTO_INCREMENT PRIMARY KEY,
     submission_id INT NOT NULL,
     offering_id INT NOT NULL,
+    selection_priority SMALLINT UNSIGNED NULL,
     validation_status ENUM('passed','failed') NOT NULL,
     validation_message VARCHAR(500) NOT NULL,
     FOREIGN KEY (submission_id) REFERENCES enrolment_submissions(id),
@@ -893,6 +967,10 @@ CREATE TABLE audit_logs (
     user_id INT NULL,
     action VARCHAR(60),
     details VARCHAR(500),
+    record_type VARCHAR(40) NULL,
+    record_id BIGINT NULL,
+    old_value TEXT NULL,
+    new_value TEXT NULL,
     ip VARCHAR(45),
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (user_id) REFERENCES users(id)

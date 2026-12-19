@@ -85,7 +85,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
                 [$assessment_mark_id,$lecturer_id,$mark['marks_obtained'],$proposed_mark,$mark['status'],$proposed_status,$reason]
             );
             $request_id=(int)db()->lastInsertId();
-            $approvers=db_all('SELECT id FROM users WHERE role="admin" AND status="active" AND can_approve_marks=1');
+            $approvers=db_all('SELECT id FROM users WHERE role="academic_registrar" AND status="active" AND can_approve_marks=1');
             foreach($approvers as $approver){
                 db_run(
                     'INSERT INTO notifications (user_id,message,link) VALUES (?,?,?)',

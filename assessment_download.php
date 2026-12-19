@@ -29,9 +29,7 @@ if ($kind === 'assignment') {
 $authorized = false;
 if ($item) {
     $role = (string) ($user['role'] ?? '');
-    if ($role === 'admin') {
-        $authorized = true;
-    } elseif ($role === 'lecturer') {
+    if ($role === 'lecturer') {
         $authorized = (int) $item['lecturer_id'] === (int) $user['id'];
     } elseif ($role === 'student' && $item['publication_status'] === 'published') {
         $student = current_student();

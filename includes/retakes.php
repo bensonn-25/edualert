@@ -7,7 +7,7 @@ class RetakeValidationException extends RuntimeException
 function require_retake_authorization_permission(): void
 {
     require_login();
-    if (!in_array(($_SESSION['role'] ?? ''),['admin','academic_registrar'],true)) {
+    if (($_SESSION['role'] ?? '') !== 'academic_registrar') {
         redirect('/' . ($_SESSION['role'] ?? 'login') . '/dashboard.php');
     }
     $user = current_user();

@@ -36,11 +36,37 @@ function redirect(string $path): never
 }
 
 /** Add an audit log entry. */
-function audit_log(?int $user_id, string $action, string $details = ''): void
+function audit_log(
+    ?int $user_id,
+    string $action,
+    string $details = '',
+    ?string $record_type = null,
+    ?int $record_id = null,
+    ?string $old_value = null,
+    ?string $new_value = null
+): void
 {
+    if ($record_type === null && $record_id === null && $old_value === null && $new_value === null) {
+        db_run(
+            'INSERT INTO audit_logs (user_id, action, details, ip) VALUES (?, ?, ?, ?)',
+            [$user_id, $action, substr($details, 0, 500), $_SERVER['REMOTE_ADDR'] ?? null]
+        );
+        return;
+    }
+
     db_run(
-        'INSERT INTO audit_logs (user_id, action, details, ip) VALUES (?, ?, ?, ?)',
-        [$user_id, $action, substr($details, 0, 500), $_SERVER['REMOTE_ADDR'] ?? null]
+        'INSERT INTO audit_logs (user_id, action, details, record_type, record_id, old_value, new_value, ip)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        [
+            $user_id,
+            $action,
+            substr($details, 0, 500),
+            $record_type,
+            $record_id,
+            $old_value,
+            $new_value,
+            $_SERVER['REMOTE_ADDR'] ?? null,
+        ]
     );
 }
 

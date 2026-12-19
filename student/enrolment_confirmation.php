@@ -25,11 +25,16 @@ if(!$submission){
     exit('Enrolment submission not found.');
 }
 $items=db_all(
-    'SELECT c.code,c.name,esi.validation_status,esi.validation_message
+    'SELECT c.code,c.name,esi.selection_priority,esi.validation_status,esi.validation_message
      FROM enrolment_submission_items esi
      JOIN course_offerings co ON co.id=esi.offering_id
      JOIN courses c ON c.id=co.course_id
-     WHERE esi.submission_id=? ORDER BY c.code',
+     WHERE esi.submission_id=?
+     ORDER BY CASE
+         WHEN esi.selection_priority=0 THEN 0
+         WHEN esi.selection_priority IS NULL THEN 1
+         ELSE 2
+     END,esi.selection_priority,c.code',
     [(int)$submission['id']]
 );
 $confirmed=$submission['submission_status']==='confirmed';
@@ -48,7 +53,7 @@ include __DIR__.'/../includes/sidebar.php';
         <div><strong>Total credit units:</strong> <?=e($submission['total_credit_units'])?></div>
         <div class="mt-3"><?=nl2br(e($submission['validation_message']))?></div>
     </div>
-    <?php if($items):?><section class="card p-4 mb-4"><h2 class="h5">Selected course units</h2><div class="table-responsive"><table class="table"><thead><tr><th>Course</th><th>Validation</th><th>Details</th></tr></thead><tbody><?php foreach($items as $item):?><tr><td><strong><?=e($item['code'])?></strong><div><?=e($item['name'])?></div></td><td><span class="badge <?=$item['validation_status']==='passed'?'text-bg-success':'text-bg-danger'?>"><?=e(ucfirst($item['validation_status']))?></span></td><td><?=e($item['validation_message'])?></td></tr><?php endforeach;?></tbody></table></div></section><?php endif;?>
+    <?php if($items):?><section class="card p-4 mb-4"><h2 class="h5">Course unit allocation</h2><div class="table-responsive"><table class="table"><thead><tr><th>Course</th><th>Priority</th><th>Allocation</th><th>Details</th></tr></thead><tbody><?php foreach($items as $item):?><tr><td><strong><?=e($item['code'])?></strong><div><?=e($item['name'])?></div></td><td><?=$item['selection_priority']===null?'—':((int)$item['selection_priority']===0?'Automatic':'#'.(int)$item['selection_priority'])?></td><td><span class="badge <?=$item['validation_status']==='passed'?'text-bg-success':'text-bg-danger'?>"><?=$item['validation_status']==='passed'?'Allocated':'Not allocated'?></span></td><td><?=e($item['validation_message'])?></td></tr><?php endforeach;?></tbody></table></div></section><?php endif;?>
     <a class="btn btn-maroon" href="<?=e(BASE_URL.'/student/enrolment.php')?>">Return to Course Enrolment</a>
 </div>
 </main>

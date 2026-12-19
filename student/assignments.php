@@ -14,7 +14,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } else {
         $assignment_id = (int) ($_POST['assignment_id'] ?? 0);
         $assignment = db_one(
-            'SELECT a.id FROM assignments a
+            'SELECT a.id,a.due_at,a.allow_resubmission,a.publication_status
+             FROM assignments a
              WHERE a.id = ? AND a.publication_status = "published" AND EXISTS (
                  SELECT 1 FROM enrolments e
                  WHERE e.offering_id = a.offering_id AND e.student_id = ? AND e.status = "enrolled"
@@ -24,9 +25,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $file = $_FILES['submission'] ?? null;
         $allowed_extensions = ['pdf', 'doc', 'docx', 'zip'];
         $extension = strtolower(pathinfo($file['name'] ?? '', PATHINFO_EXTENSION));
+        $existing = $assignment
+            ? db_one('SELECT id,file_path,file_name,submission_text,submitted_at,marks FROM submissions WHERE assignment_id=? AND student_id=?', [$assignment_id,$student['id']])
+            : null;
 
         if (!$assignment) {
             flash('danger', 'Assignment not found in your enrolled courses.');
+        } elseif ($existing && $existing['marks'] !== null) {
+            flash('danger', 'This assignment has already been marked. Resubmission requires an authorized correction or resubmission process.');
+        } elseif ($existing && (int) $assignment['allow_resubmission'] !== 1) {
+            flash('danger', 'Resubmission is not allowed for this assignment.');
         } elseif (!$file || $file['error'] !== UPLOAD_ERR_OK) {
             $upload_errors=[
                 UPLOAD_ERR_INI_SIZE=>'The file exceeds the server upload limit.',
@@ -42,6 +50,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif ($file['size'] > 5 * 1024 * 1024 || !in_array($extension, $allowed_extensions, true)) {
             flash('danger', 'Upload a PDF, DOC, DOCX or ZIP file under 5 MB.');
         } else {
+            $mime = (new finfo(FILEINFO_MIME_TYPE))->file($file['tmp_name']);
+            $valid_mime = [
+                'pdf' => ['application/pdf'],
+                'doc' => ['application/msword','application/x-ole-storage','application/octet-stream'],
+                'docx' => ['application/vnd.openxmlformats-officedocument.wordprocessingml.document','application/zip','application/octet-stream'],
+                'zip' => ['application/zip','application/x-zip','application/x-zip-compressed','application/octet-stream'],
+            ];
+            if (!isset($valid_mime[$extension]) || !in_array($mime, $valid_mime[$extension], true)) {
+                flash('danger', 'The uploaded file content does not match the selected file type.');
+            } else {
             $filename = bin2hex(random_bytes(12)) . '.' . $extension;
             $upload_path = __DIR__ . '/../uploads/' . $filename;
             $upload_dir = dirname($upload_path);
@@ -52,13 +70,44 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             } elseif (!move_uploaded_file($file['tmp_name'], $upload_path)) {
                 flash('danger', 'The server rejected the upload. Check the file size and PHP upload settings.');
             } else {
-                db_run(
-                    'INSERT INTO submissions (assignment_id, student_id, file_path)
-                     VALUES (?, ?, ?)
-                     ON DUPLICATE KEY UPDATE file_path = VALUES(file_path), submitted_at = CURRENT_TIMESTAMP',
-                    [$assignment_id, $student['id'], 'uploads/' . $filename]
-                );
-                flash('success', 'Your assignment was submitted.');
+                $pdo = db();
+                try {
+                    $pdo->beginTransaction();
+                    $is_late = !empty($assignment['due_at']) && strtotime($assignment['due_at']) < time();
+                    $reference = 'SUB-' . strtoupper(bin2hex(random_bytes(8)));
+                    if ($existing) {
+                        db_run(
+                            'INSERT INTO submission_history
+                             (submission_id,file_path,file_name,submission_text,submitted_at)
+                             VALUES (?,?,?,?,?)',
+                            [$existing['id'],$existing['file_path'],$existing['file_name'],$existing['submission_text'],$existing['submitted_at']]
+                        );
+                        db_run(
+                            'UPDATE submissions
+                             SET file_path=?,file_name=?,submission_reference=?,submission_status=?,is_late=?,submitted_at=NOW(),marks=NULL
+                             WHERE id=?',
+                            ['uploads/'.$filename,$file['name'],$reference,$is_late?'late':'submitted',$is_late?(1):(0),$existing['id']]
+                        );
+                    } else {
+                        db_run(
+                            'INSERT INTO submissions
+                             (assignment_id,student_id,file_path,file_name,submission_reference,submission_status,is_late)
+                             VALUES (?,?,?,?,?,?,?)',
+                            [$assignment_id,$student['id'],'uploads/'.$filename,$file['name'],$reference,$is_late?'late':'submitted',$is_late?(1):(0)]
+                        );
+                    }
+                    audit_log((int) current_user()['id'],'assignment_submitted','Submitted assignment '.$assignment_id.' with reference '.$reference);
+                    $pdo->commit();
+                    flash('success','Your assignment was submitted successfully. Submission reference: '.$reference);
+                } catch (Throwable $error) {
+                    if ($pdo->inTransaction()) {
+                        $pdo->rollBack();
+                    }
+                    @unlink($upload_path);
+                    error_log($error->getMessage());
+                    flash('danger','The submission could not be recorded.');
+                }
+            }
             }
         }
     }
