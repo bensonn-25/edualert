@@ -17,6 +17,23 @@
     --shadow: 0 1px 3px rgba(0,0,0,.08);
 }
 body { font-family: 'Inter', sans-serif; background: var(--page-bg); color: var(--text); }
+body.finance {
+    --finance-sidebar: #65003E;
+    --finance-active: #8B145E;
+    --finance-button: #79004B;
+    --finance-page: #F5F6F8;
+    --finance-text: #252638;
+    --finance-muted: #7A8290;
+    --finance-success: #16A36A;
+    --finance-warning: #E6A323;
+    --finance-danger: #DC4545;
+    --finance-border: #E7E9EF;
+    background: var(--finance-page);
+}
+body.finance .sidebar { background: var(--finance-sidebar); }
+body.finance .sidebar-menu a.active { background: var(--finance-active); border-left-color: #fff; }
+body.finance .btn-maroon { background: var(--finance-button); }
+body.finance .stat-card { border-radius:12px; }
 h1,h2,h3,.brand { font-family: 'Montserrat', sans-serif; font-weight: 700; }
 .btn-maroon { background: var(--maroon); color: #fff; border: 0; }
 .btn-maroon:hover { background: var(--maroon-dark); color: #fff; }
@@ -404,14 +421,16 @@ h1,h2,h3,.brand { font-family: 'Montserrat', sans-serif; font-weight: 700; }
 .registrar-welcome-actions .btn { border-radius:8px;padding:9px 12px;font-size:11px;font-weight:600; }
 .registrar-welcome-secondary { border:1px solid rgba(255,255,255,.45);background:rgba(255,255,255,.08);color:#fff; }
 .registrar-welcome-secondary:hover,.registrar-welcome-secondary:focus { border-color:#fff;background:rgba(255,255,255,.16);color:#fff; }
-.registrar-date { min-width:155px;border-left:1px solid rgba(255,255,255,.2);padding:4px 0 4px 23px; }
+.registrar-date { min-width:205px;max-width:260px;border:1px solid rgba(255,255,255,.18);border-radius:12px;background:rgba(255,255,255,.07);padding:13px 15px; }
 .registrar-date span,.registrar-date strong,.registrar-date small { display:block; }
 .registrar-date span { color:rgba(255,255,255,.72);font-size:10px; }
-.registrar-date strong { margin-top:8px;color:#fff;font-family:'Montserrat',sans-serif;font-size:20px; }
-.registrar-date small { margin-top:3px;color:rgba(255,255,255,.72);font-size:11px; }
+.registrar-date strong { overflow:hidden;margin-top:8px;color:#fff;font-family:'Montserrat',sans-serif;font-size:17px;text-overflow:ellipsis;white-space:nowrap; }
+.registrar-date small { overflow:hidden;margin-top:4px;color:rgba(255,255,255,.72);font-size:10px;text-overflow:ellipsis;white-space:nowrap; }
 .registrar-metrics { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:13px;margin-bottom:19px; }
-.registrar-metric { min-width:0;display:flex;align-items:center;gap:12px;padding:16px;text-decoration:none;transition:transform .15s ease,box-shadow .15s ease; }
+.registrar-metric { position:relative;min-width:0;display:flex;align-items:center;gap:12px;overflow:hidden;border:1px solid #ece8ed;padding:17px 16px 16px;text-decoration:none;transition:transform .15s ease,box-shadow .15s ease,border-color .15s ease; }
+.registrar-metric::before { position:absolute;top:0;right:0;left:0;height:3px;background:linear-gradient(90deg,#65003e,#c289aa);content:""; }
 .registrar-metric:hover,.registrar-metric:focus-visible { transform:translateY(-2px);box-shadow:0 7px 18px rgba(31,41,55,.1); }
+.registrar-metric:focus-visible { outline:3px solid rgba(101,0,62,.22);outline-offset:2px; }
 .registrar-metric-icon { width:42px;height:42px;flex:0 0 42px;display:grid;place-items:center;border-radius:12px;background:#f5f0f4;color:#68435d;font-size:18px; }
 .registrar-metric-icon.needs-attention { background:#fff5e7;color:#9b6b1f; }
 .registrar-metric-content { min-width:0;display:block; }
@@ -455,9 +474,10 @@ h1,h2,h3,.brand { font-family: 'Montserrat', sans-serif; font-weight: 700; }
 .registrar-shortcuts strong { color:#39333b;font-size:10px;font-weight:700; }
 .registrar-shortcuts small { margin-top:4px;color:var(--muted);font-size:9px; }
 .registrar-activity { margin-bottom:8px; }
-.registrar-activity-table { min-width:560px; }
+.registrar-activity-table { min-width:720px; }
 .registrar-activity-table thead th { border-top:1px solid #f0edf0;background:#fbfafb;padding:10px 19px;color:#847c85;font-size:9px;font-weight:700;letter-spacing:.06em;text-transform:uppercase; }
 .registrar-activity-table tbody td { border-color:#f1eef1;padding:11px 19px;color:#5a535b;font-size:10px; }
+.registrar-activity-table tbody tr:hover { background:#fbfafb; }
 .registrar-activity-name { display:inline-flex;align-items:center;gap:5px;color:#38323a;font-size:10px;font-weight:600;white-space:nowrap; }
 .registrar-activity-name i { color:var(--maroon);font-size:17px; }
 .registrar-activity-date { white-space:nowrap; }
@@ -469,9 +489,7 @@ h1,h2,h3,.brand { font-family: 'Montserrat', sans-serif; font-weight: 700; }
 @media(max-width:767.98px) {
     .registrar-topbar { padding:0 14px; }
     .registrar-welcome { align-items:flex-start;flex-direction:column;padding:23px 20px; }
-    .registrar-date { width:100%;border-top:1px solid rgba(255,255,255,.2);border-left:0;padding:12px 0 0; }
-    .registrar-date strong { display:inline-block;margin:5px 8px 0 0;font-size:15px; }
-    .registrar-date small { display:inline-block; }
+    .registrar-date { width:100%;max-width:none; }
     .registrar-shortcuts { grid-template-columns:1fr; }
     .registrar-published { align-items:flex-start;flex-wrap:wrap; }
     .registrar-published a { margin-left:41px; }

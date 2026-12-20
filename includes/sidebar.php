@@ -3,6 +3,9 @@ $role = $_SESSION['role'] ?? 'student';
 if($role==='registrar'){
     require_once __DIR__.'/registrar_permissions.php';
 }
+if($role==='finance'){
+    require_once __DIR__.'/finance.php';
+}
 $current_path=parse_url($_SERVER['REQUEST_URI']??'',PHP_URL_PATH)?:'';
 $current_type=$_GET['type']??'all';
 $student_elearning_path=parse_url(BASE_URL.'/student/elearning/',PHP_URL_PATH);
@@ -76,6 +79,22 @@ $menus = [
         ['Dashboard','/admin/dashboard.php','bi-grid'],
         ['User Management','/admin/users.php','bi-people'],
     ],
+    'finance' => [
+        ['Dashboard','/finance/dashboard.php','bi-grid','all','view_financial_dashboard'],
+        ['Student Accounts','/finance/accounts.php','bi-person-vcard','all','manage_student_accounts'],
+        ['Fee Structures','/finance/fee_structures.php','bi-sliders','all','manage_fee_structures'],
+        ['Fee Invoicing','/finance/invoicing.php','bi-receipt','all','generate_invoices'],
+        ['Payments','/finance/payments.php','bi-credit-card','all','record_payments'],
+        ['Receipts','/finance/receipts.php','bi-journal-check','all','issue_receipts'],
+        ['Outstanding','/finance/outstanding.php','bi-exclamation-circle','all','manage_student_accounts'],
+        ['Other Charges','/finance/other_charges.php','bi-plus-circle','all','manage_other_charges'],
+        ['Adjustments','/finance/adjustments.php','bi-arrow-left-right','all','manage_financial_adjustments'],
+        ['Refunds','/finance/refunds.php','bi-cash-stack','all','approve_refunds'],
+        ['Reconciliation','/finance/reconciliation.php','bi-check2-square','all','manage_reconciliation'],
+        ['Reports','/finance/reports.php','bi-bar-chart','all','generate_financial_reports'],
+        ['Notifications','/finance/notifications.php','bi-bell','all',null],
+        ['Audit Log','/finance/audit.php','bi-clock-history','all','view_financial_audit_logs'],
+    ],
 ];
 if($role==='student'&&!$is_student_elearning_portal){
     $menus['student']=[
@@ -99,6 +118,8 @@ if ($role === 'student') {
     $profile_label = $student_profile['registration_number'] ?? '';
 } elseif ($role === 'lecturer') {
     $profile_label = 'Lecturer Portal';
+} elseif ($role === 'finance') {
+    $profile_label = 'Finance Management';
 } elseif($role==='registrar'){
     $profile_label = 'Academic Registrar';
 } else {
@@ -107,7 +128,12 @@ if ($role === 'student') {
 ?>
 <aside class="sidebar" id="sidebar">
     <div class="sidebar-profile">
-        <?php if($role==='registrar'):?>
+        <?php if($role==='finance'):?>
+            <div class="registrar-sidebar-brand"><strong>EDUALERT</strong><small>Finance Management</small></div>
+            <img class="sidebar-avatar mt-3" src="<?=e(profile_picture_src($current_user))?>" alt="<?=e($full_name)?> profile picture">
+            <div class="fw-bold mt-2 text-uppercase"><?=e($full_name)?></div>
+            <small><?=e($profile_label)?></small>
+        <?php elseif($role==='registrar'):?>
             <div class="registrar-sidebar-brand"><strong>EDUALERT</strong><small>Academic Registrar</small></div>
             <img class="sidebar-avatar mt-3" src="<?=e(profile_picture_src($current_user))?>" alt="<?=e($full_name)?> profile picture">
             <div class="fw-bold mt-2 text-uppercase"><?=e($full_name)?></div>
@@ -143,7 +169,9 @@ if ($role === 'student') {
         <?php foreach ($menus[$role] as $item):
             [$label,$path,$icon]=$item;
             $item_path=parse_url(BASE_URL.explode('?',(string)$path)[0],PHP_URL_PATH);
-            $is_visible=!isset($item[4])||($role==='registrar'&&has_permission($item[4]));
+            $is_visible=!isset($item[4])||$item[4]===null
+                ||($role==='registrar'&&has_permission($item[4]))
+                ||($role==='finance'&&finance_has_permission($item[4]));
             $is_active=(
                 $current_path===$item_path
                 ||($role==='student' && $item_path===parse_url(BASE_URL.'/student/elearning/assessments.php',PHP_URL_PATH)

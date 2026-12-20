@@ -4,14 +4,24 @@ require_once __DIR__.'/../includes/db.php';
 require_once __DIR__.'/../includes/helpers.php';
 require_once __DIR__.'/../includes/auth.php';
 require_role('academic_registrar');
+$current_semester=db_one('SELECT id,academic_year,name FROM semesters WHERE is_current=1 LIMIT 1');
 $active_students=(int)db_one('SELECT COUNT(*) AS count FROM students WHERE study_status="active"')['count'];
-$active_enrolments=(int)db_one('SELECT COUNT(*) AS count FROM enrolments WHERE status="enrolled"')['count'];
+$active_enrolments=$current_semester
+    ?(int)db_one(
+        'SELECT COUNT(*) AS count FROM enrolments e
+         JOIN course_offerings co ON co.id=e.offering_id
+         WHERE e.status="enrolled" AND co.semester_id=?',
+        [(int)$current_semester['id']]
+    )['count']
+    :0;
 $pending_retakes=(int)db_one('SELECT COUNT(*) AS count FROM retake_records WHERE authorization_status="pending_review"')['count'];
 $pending_marks=(int)db_one('SELECT COUNT(*) AS count FROM assessment_mark_sheets WHERE status="submitted"')['count'];
 $incomplete=(int)db_one('SELECT COUNT(*) AS count FROM results WHERE status!="approved" OR final_mark IS NULL')['count'];
 $published=(int)db_one('SELECT COUNT(*) AS count FROM results WHERE published_at IS NOT NULL')['count'];
 $recent=db_all(
-    'SELECT action,details,created_at FROM audit_logs ORDER BY created_at DESC LIMIT 8',
+    'SELECT a.action,a.details,a.created_at,u.first_name,u.last_name
+     FROM audit_logs a LEFT JOIN users u ON u.id=a.user_id
+     ORDER BY a.created_at DESC LIMIT 8',
     []
 );
 $page_title='Academic Registrar Dashboard';
@@ -45,9 +55,9 @@ include __DIR__.'/../includes/sidebar.php';
                 </div>
             </div>
             <div class="registrar-date">
-                <span><i class="bi bi-calendar3 me-2" aria-hidden="true"></i>Today</span>
-                <strong><?=e(date('l'))?></strong>
-                <small><?=e(date('d F Y'))?></small>
+                <span><i class="bi bi-calendar-range me-2" aria-hidden="true"></i>Current academic period</span>
+                <strong><?=e($current_semester['name']??'Not set')?></strong>
+                <small><?=e($current_semester['academic_year']??'No active semester selected')?></small>
             </div>
         </section>
 
@@ -58,7 +68,7 @@ include __DIR__.'/../includes/sidebar.php';
             </a>
             <a class="card registrar-metric" href="<?=e(BASE_URL.'/academic_registrar/registration.php')?>">
                 <span class="registrar-metric-icon"><i class="bi bi-journal-check" aria-hidden="true"></i></span>
-                <span class="registrar-metric-content"><small>Active enrolments</small><strong><?=number_format($active_enrolments)?></strong><span>Course registration <i class="bi bi-arrow-up-right" aria-hidden="true"></i></span></span>
+                <span class="registrar-metric-content"><small>Current semester enrolments</small><strong><?=number_format($active_enrolments)?></strong><span>Course registration <i class="bi bi-arrow-up-right" aria-hidden="true"></i></span></span>
             </a>
             <a class="card registrar-metric" href="<?=e(BASE_URL.'/academic_registrar/marks.php')?>">
                 <span class="registrar-metric-icon needs-attention"><i class="bi bi-clipboard-check" aria-hidden="true"></i></span>
@@ -123,12 +133,13 @@ include __DIR__.'/../includes/sidebar.php';
             <?php if($recent):?>
                 <div class="table-responsive">
                     <table class="table registrar-activity-table align-middle mb-0">
-                        <thead><tr><th scope="col">Activity</th><th scope="col">Details</th><th scope="col">Date and time</th></tr></thead>
+                        <thead><tr><th scope="col">Activity</th><th scope="col">Details</th><th scope="col">Performed by</th><th scope="col">Date and time</th></tr></thead>
                         <tbody>
                             <?php foreach($recent as $row):?>
                                 <tr>
                                     <td><span class="registrar-activity-name"><i class="bi bi-dot" aria-hidden="true"></i><?=e(ucwords(str_replace('_',' ',$row['action'])))?></span></td>
                                     <td><?=e($row['details']??'—')?></td>
+                                    <td><?=e(trim(($row['first_name']??'').' '.($row['last_name']??''))?:'System')?></td>
                                     <td class="registrar-activity-date"><?=e(date('d M Y H:i',strtotime($row['created_at'])))?></td>
                                 </tr>
                             <?php endforeach;?>

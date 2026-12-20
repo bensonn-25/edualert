@@ -4,6 +4,7 @@ require_once __DIR__ . '/../includes/db.php';
 require_once __DIR__ . '/../includes/helpers.php';
 require_once __DIR__ . '/../includes/auth.php';
 require_once __DIR__ . '/../includes/registrar_permissions.php';
+require_once __DIR__ . '/../includes/finance.php';
 require_role('admin');
 
 $can_manage_profile_pictures = (int) (current_user()['can_manage_profile_pictures'] ?? 0) === 1;
@@ -71,6 +72,46 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
         redirect('/admin/users.php?permissions='.$target_id);
+    } elseif (($_POST['action'] ?? '') === 'update_finance_permissions') {
+        $target_id = (int) ($_POST['user_id'] ?? 0);
+        $target = db_one('SELECT id,role FROM users WHERE id=?', [$target_id]);
+        if (!$target || $target['role'] !== 'finance') {
+            flash('danger', 'Finance permissions can only be assigned to a finance account.');
+            redirect('/admin/users.php');
+        }
+        $submitted = $_POST['finance_permissions'] ?? [];
+        $catalog = finance_permission_catalog();
+        $permissions = is_array($submitted) ? array_values(array_unique($submitted)) : [];
+        foreach ($permissions as $permission) {
+            if (!is_string($permission) || !array_key_exists($permission, $catalog)) {
+                flash('danger', 'Select only valid finance permissions.');
+                redirect('/admin/users.php');
+            }
+        }
+        $old_permissions = array_column(
+            db_all('SELECT permission FROM user_permissions WHERE user_id=? ORDER BY permission', [$target_id]),
+            'permission'
+        );
+        try {
+            db()->beginTransaction();
+            foreach (array_diff($old_permissions, $permissions) as $permission) {
+                db_run('DELETE FROM user_permissions WHERE user_id=? AND permission=?', [$target_id, $permission]);
+            }
+            foreach (array_diff($permissions, $old_permissions) as $permission) {
+                db_run(
+                    'INSERT INTO user_permissions (user_id,permission,granted_by) VALUES (?,?,?)',
+                    [$target_id, $permission, (int) current_user()['id']]
+                );
+            }
+            audit_log((int) current_user()['id'],'finance_permissions_updated','Updated finance permissions for user '.$target_id,'user',$target_id,json_encode($old_permissions),json_encode($permissions));
+            db()->commit();
+            flash('success', 'Finance permissions updated.');
+        } catch (Throwable $error) {
+            if (db()->inTransaction()) db()->rollBack();
+            error_log($error->getMessage());
+            flash('danger', 'Unable to save finance permissions.');
+        }
+        redirect('/admin/users.php?finance_permissions='.$target_id);
     } elseif (($_POST['action'] ?? '') === 'update_user_profile') {
         $target_id = (int) ($_POST['user_id'] ?? 0);
         $target = db_one(
@@ -202,12 +243,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $role = $post_string('role');
         $errors = [];
         $registrar_permissions = [];
+        $finance_permissions = [];
         if ($role === 'registrar') {
             $normalized_permissions = normalize_registrar_permissions($_POST['registrar_permissions'] ?? []);
             if ($normalized_permissions === null) {
                 $errors['registrar_permissions'] = 'Select only valid registrar permissions.';
             } else {
                 $registrar_permissions = $normalized_permissions;
+            }
+        }
+        if ($role === 'finance') {
+            $submitted = $_POST['finance_permissions'] ?? [];
+            if (!is_array($submitted)) {
+                $errors['finance_permissions'] = 'Select only valid finance permissions.';
+            } else {
+                $catalog = finance_permission_catalog();
+                foreach ($submitted as $permission) {
+                    if (!is_string($permission) || !array_key_exists($permission, $catalog)) {
+                        $errors['finance_permissions'] = 'Select only valid finance permissions.';
+                        break;
+                    }
+                    $finance_permissions[] = $permission;
+                }
+                $finance_permissions = array_values(array_unique($finance_permissions));
             }
         }
         $common = [];
@@ -227,7 +285,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
 
-        if (!in_array($role, ['student','lecturer','advisor','admin','academic_registrar','registrar'], true)) {
+        if (!in_array($role, ['student','lecturer','advisor','admin','academic_registrar','registrar','finance'], true)) {
             $errors['role'] = 'Select a valid user role.';
         }
         if ($common['email'] !== '' && !filter_var($common['email'], FILTER_VALIDATE_EMAIL)) {
@@ -333,7 +391,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $errors[$field] = 'This value is already in use.';
                 }
             }
-        } elseif (in_array($role, ['lecturer','advisor','admin','academic_registrar','registrar'], true)) {
+        } elseif (in_array($role, ['lecturer','advisor','admin','academic_registrar','registrar','finance'], true)) {
             $staff_data = [
                 'staff_number' => $post_string('staff_number'),
                 'department_id' => $post_string('department_id'),
@@ -507,6 +565,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             );
                         }
                     }
+                    if ($role === 'finance') {
+                        foreach ($finance_permissions as $permission) {
+                            db_run(
+                                'INSERT INTO user_permissions (user_id,permission,granted_by) VALUES (?,?,?)',
+                                [$user_id, $permission, (int) current_user()['id']]
+                            );
+                        }
+                    }
                     if ($role === 'advisor') {
                         foreach ($advisor_programme_ids as $programme_id) {
                             db_run(
@@ -663,6 +729,25 @@ if ($permission_edit_id > 0) {
         'permission'
     );
 }
+$finance_permission_edit_id = isset($_GET['finance_permissions']) && is_scalar($_GET['finance_permissions'])
+    ? (int) $_GET['finance_permissions']
+    : 0;
+$finance_permission_target = null;
+$finance_permission_target_permissions = [];
+if ($finance_permission_edit_id > 0) {
+    $finance_permission_target = db_one(
+        'SELECT id,username,first_name,last_name FROM users WHERE id=? AND role="finance"',
+        [$finance_permission_edit_id]
+    );
+    if (!$finance_permission_target) {
+        flash('danger', 'Choose a finance account to manage permissions.');
+        redirect('/admin/users.php');
+    }
+    $finance_permission_target_permissions = array_column(
+        db_all('SELECT permission FROM user_permissions WHERE user_id=?', [$finance_permission_edit_id]),
+        'permission'
+    );
+}
 $form_errors = $_SESSION['user_registration_errors'] ?? [];
 $form_values = $_SESSION['user_registration_values'] ?? [];
 unset($_SESSION['user_registration_errors'], $_SESSION['user_registration_values']);
@@ -729,13 +814,40 @@ include __DIR__ . '/../includes/sidebar.php';
     </form>
 </section>
 <?php endif;?>
+<?php if($finance_permission_target):?>
+<section class="card p-4 mb-4" aria-labelledby="finance-permissions-title">
+    <div class="d-flex align-items-start justify-content-between gap-3 mb-3">
+        <div>
+            <h2 class="h5 mb-1" id="finance-permissions-title">Finance permissions</h2>
+            <p class="text-muted mb-0">Manage explicit access for <?=e($finance_permission_target['first_name'].' '.$finance_permission_target['last_name'])?> (<?=e($finance_permission_target['username'])?>).</p>
+        </div>
+        <a class="btn btn-outline-secondary btn-sm" href="<?=e(BASE_URL.'/admin/users.php')?>">Close</a>
+    </div>
+    <form method="post">
+        <?=csrf_field()?>
+        <input type="hidden" name="action" value="update_finance_permissions">
+        <input type="hidden" name="user_id" value="<?=(int)$finance_permission_target['id']?>">
+        <div class="row g-2">
+            <?php foreach(finance_permission_catalog() as $permission=>$label):?>
+                <div class="col-md-6 col-xl-4">
+                    <label class="form-check border rounded p-3 h-100">
+                        <input class="form-check-input" type="checkbox" name="finance_permissions[]" value="<?=e($permission)?>" <?=in_array($permission,$finance_permission_target_permissions,true)?'checked':''?>>
+                        <span class="form-check-label fw-semibold"><?=e($label)?></span>
+                    </label>
+                </div>
+            <?php endforeach;?>
+        </div>
+        <div class="d-flex justify-content-end mt-3"><button class="btn btn-maroon" type="submit">Save permissions</button></div>
+    </form>
+</section>
+<?php endif;?>
 <div class="card p-4 mb-4">
 <h2 class="h5">Add User</h2>
 <form method="post" enctype="multipart/form-data" class="row g-3" id="userRegistrationForm"><?= csrf_field() ?><input type="hidden" name="action" value="create">
 <section class="col-12 user-registration-section">
 <h3 class="h6">Basic user information</h3>
 <div class="row g-3">
-<div class="col-md-4"><label class="form-label" for="userRole">Role <span class="text-danger">*</span></label><select class="form-select <?=$form_invalid('role')?>" id="userRole" name="role" required><option value="">Select role</option><option value="student" <?=$form_selected('role','student')?>>Student</option><option value="lecturer" <?=$form_selected('role','lecturer')?>>Lecturer</option><option value="advisor" <?=$form_selected('role','advisor')?>>Academic Advisor</option><option value="academic_registrar" <?=$form_selected('role','academic_registrar')?>>Academic Registrar (legacy)</option><option value="registrar" <?=$form_selected('role','registrar')?>>Registrar</option><option value="admin" <?=$form_selected('role','admin')?>>System Administrator</option></select><?=$form_error('role')?></div>
+<div class="col-md-4"><label class="form-label" for="userRole">Role <span class="text-danger">*</span></label><select class="form-select <?=$form_invalid('role')?>" id="userRole" name="role" required><option value="">Select role</option><option value="student" <?=$form_selected('role','student')?>>Student</option><option value="lecturer" <?=$form_selected('role','lecturer')?>>Lecturer</option><option value="advisor" <?=$form_selected('role','advisor')?>>Academic Advisor</option><option value="academic_registrar" <?=$form_selected('role','academic_registrar')?>>Academic Registrar (legacy)</option><option value="registrar" <?=$form_selected('role','registrar')?>>Registrar</option><option value="finance" <?=$form_selected('role','finance')?>>Finance</option><option value="admin" <?=$form_selected('role','admin')?>>System Administrator</option></select><?=$form_error('role')?></div>
 <div class="col-md-4"><label class="form-label" for="userFirstName">First name <span class="text-danger">*</span></label><input class="form-control <?=$form_invalid('first_name')?>" id="userFirstName" name="first_name" maxlength="60" required value="<?=$form_value('first_name')?>"><?=$form_error('first_name')?></div>
 <div class="col-md-4"><label class="form-label" for="userMiddleName">Middle name</label><input class="form-control <?=$form_invalid('middle_name')?>" id="userMiddleName" name="middle_name" maxlength="60" value="<?=$form_value('middle_name')?>"><?=$form_error('middle_name')?></div>
 <div class="col-md-4"><label class="form-label" for="userLastName">Last name <span class="text-danger">*</span></label><input class="form-control <?=$form_invalid('last_name')?>" id="userLastName" name="last_name" maxlength="60" required value="<?=$form_value('last_name')?>"><?=$form_error('last_name')?></div>
@@ -816,6 +928,20 @@ include __DIR__ . '/../includes/sidebar.php';
 <?=$form_error('registrar_permissions')?>
 </section>
 
+<section class="col-12 user-registration-section" data-role-fields="finance" hidden>
+<h3 class="h6">Finance permissions</h3>
+<div class="row g-2">
+<?php foreach(finance_permission_catalog() as $permission=>$label):?>
+<div class="col-md-6 col-xl-4">
+<label class="form-check border rounded p-3 h-100">
+<input class="form-check-input" type="checkbox" name="finance_permissions[]" value="<?=e($permission)?>">
+<span class="form-check-label fw-semibold"><?=e($label)?></span>
+</label>
+</div>
+<?php endforeach;?>
+</div>
+</section>
+
 <section class="col-12 user-registration-section" data-role-fields="admin" hidden>
 <h3 class="h6">Administrative information</h3>
 <div class="row g-3">
@@ -838,7 +964,7 @@ include __DIR__ . '/../includes/sidebar.php';
 </form></div>
 <form class="card p-3 mb-3 d-flex gap-2"><input class="form-control" name="q" value="<?= e($search) ?>" placeholder="Search users"><button class="btn btn-maroon">Search</button></form>
 <div class="card p-3"><div class="table-responsive"><table class="table align-middle"><thead><tr><th>Name</th><th>Username</th><th>Registration No.</th><th>Role</th><th>Registrar permissions</th><th>Status</th><th>Mark approvals</th><th>Result publication</th><th>Retake authorization</th><th>Profile picture management</th><th>Actions</th></tr></thead><tbody>
-<?php foreach($users as $row): ?><tr><td><?= e($row['first_name'].' '.$row['last_name']) ?></td><td><?= e($row['username']) ?></td><td><?= e($row['registration_number']??'—') ?></td><td><?= e($row['role']) ?></td><td><?php if($row['role']==='registrar'):?><a class="btn btn-sm btn-outline-primary" href="<?=e(BASE_URL.'/admin/users.php?permissions='.(int)$row['id'])?>">Manage permissions</a><?php else:?><span class="text-muted">—</span><?php endif;?></td><td><span class="badge <?= $row['status']==='active'?'bg-success':'bg-secondary' ?>"><?= e(strtoupper($row['status'])) ?></span></td><td>
+<?php foreach($users as $row): ?><tr><td><?= e($row['first_name'].' '.$row['last_name']) ?></td><td><?= e($row['username']) ?></td><td><?= e($row['registration_number']??'—') ?></td><td><?= e($row['role']) ?></td><td><?php if($row['role']==='registrar'):?><a class="btn btn-sm btn-outline-primary" href="<?=e(BASE_URL.'/admin/users.php?permissions='.(int)$row['id'])?>">Manage permissions</a><?php elseif($row['role']==='finance'):?><a class="btn btn-sm btn-outline-primary" href="<?=e(BASE_URL.'/admin/users.php?finance_permissions='.(int)$row['id'])?>">Manage permissions</a><?php else:?><span class="text-muted">—</span><?php endif;?></td><td><span class="badge <?= $row['status']==='active'?'bg-success':'bg-secondary' ?>"><?= e(strtoupper($row['status'])) ?></span></td><td>
 <?php if($row['role']==='academic_registrar'): ?><form method="post" class="d-inline"><?= csrf_field() ?><input type="hidden" name="action" value="approval_permission"><input type="hidden" name="user_id" value="<?= (int)$row['id'] ?>"><button class="btn btn-sm <?= (int)$row['can_approve_marks']===1?'btn-outline-danger':'btn-outline-success' ?>"><?= (int)$row['can_approve_marks']===1?'Revoke':'Grant' ?></button></form><?php else: ?><span class="text-muted">—</span><?php endif; ?></td><td>
 <?php if($row['role']==='academic_registrar'): ?><form method="post" class="d-inline"><?= csrf_field() ?><input type="hidden" name="action" value="publication_permission"><input type="hidden" name="user_id" value="<?= (int)$row['id'] ?>"><button class="btn btn-sm <?= (int)$row['can_publish_results']===1?'btn-outline-danger':'btn-outline-success' ?>"><?= (int)$row['can_publish_results']===1?'Revoke':'Grant' ?></button></form><?php else: ?><span class="text-muted">—</span><?php endif; ?></td><td>
 <?php if($row['role']==='academic_registrar'): ?><form method="post" class="d-inline"><?= csrf_field() ?><input type="hidden" name="action" value="retake_authorization_permission"><input type="hidden" name="user_id" value="<?= (int)$row['id'] ?>"><button class="btn btn-sm <?= (int)($row['can_authorize_retakes']??0)===1?'btn-outline-danger':'btn-outline-success' ?>"><?= (int)($row['can_authorize_retakes']??0)===1?'Revoke':'Grant' ?></button></form><?php else: ?><span class="text-muted">—</span><?php endif; ?></td><td>

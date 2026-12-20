@@ -187,7 +187,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
         redirect('/lecturer/quizzes.php?offering_id='.$offering_id);
     }
     $assessment_due_at=quiz_utc_datetime($closes_at)
-        ->setTimezone(quiz_timezone('Africa/Kampala'))
+        ->setTimezone(quiz_timezone(APP_TIMEZONE))
         ->format('Y-m-d H:i:s');
 
     $stored_upload=null;
@@ -358,9 +358,9 @@ $editing_assessment=$editing&&$editing['assessment_id']?db_one(
 $edit_opens=$editing?quiz_utc_datetime($editing['opens_at']):null;
 $edit_closes=$editing?quiz_utc_datetime($editing['closes_at']):null;
 $edit_release=$editing&&$editing['result_release_at']?quiz_utc_datetime($editing['result_release_at']):null;
-$local_opens=$edit_opens?$edit_opens->setTimezone(quiz_timezone('Africa/Kampala'))->format('Y-m-d\TH:i'):'';
-$local_closes=$edit_closes?$edit_closes->setTimezone(quiz_timezone('Africa/Kampala'))->format('Y-m-d\TH:i'):'';
-$local_release=$edit_release?$edit_release->setTimezone(quiz_timezone('Africa/Kampala'))->format('Y-m-d\TH:i'):'';
+$local_opens=$edit_opens?$edit_opens->setTimezone(quiz_timezone(APP_TIMEZONE))->format('Y-m-d\TH:i'):'';
+$local_closes=$edit_closes?$edit_closes->setTimezone(quiz_timezone(APP_TIMEZONE))->format('Y-m-d\TH:i'):'';
+$local_release=$edit_release?$edit_release->setTimezone(quiz_timezone(APP_TIMEZONE))->format('Y-m-d\TH:i'):'';
 $quizzes=$offering_id?db_all(
     'SELECT q.*,c.code,c.name AS course_name,t.title AS topic_title,
             (SELECT COUNT(*) FROM quiz_questions qq WHERE qq.quiz_id=q.id) AS question_count,

@@ -119,10 +119,23 @@ function registrar_publish_calendar(int $calendarId, int $userId): void
     if (!$calendar) {
         throw new RuntimeException('Calendar not found.');
     }
+    if ($calendar['status'] === 'archived'
+        || ($calendar['status'] === 'published' && $calendar['published_at'] !== null)) {
+        throw new DomainException('Only a draft or awaiting-approval calendar can be published.');
+    }
+    $overlap = db_one(
+        'SELECT id FROM academic_calendars
+         WHERE status="published" AND year_start <= ? AND year_end >= ? AND id <> ?
+         LIMIT 1 FOR UPDATE',
+        [$calendar['year_end'], $calendar['year_start'], $calendarId]
+    );
+    if ($overlap) {
+        throw new DomainException('Another published calendar overlaps this academic year.');
+    }
 
     db_run(
-        'UPDATE academic_calendars SET status="published", published_by=?, published_at=NOW() WHERE id=?',
-        [$userId, $calendarId]
+        'UPDATE academic_calendars SET status="published", published_by=?, published_at=? WHERE id=?',
+        [$userId, date('Y-m-d H:i:s'), $calendarId]
     );
     db_run('UPDATE semesters SET is_current=0');
     db_run(

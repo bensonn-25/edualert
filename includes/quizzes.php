@@ -18,7 +18,7 @@ function quiz_local_input_to_utc(mixed $value): ?string
     $local = DateTimeImmutable::createFromFormat(
         '!Y-m-d\TH:i',
         $value,
-        quiz_timezone('Africa/Kampala')
+        quiz_timezone(APP_TIMEZONE)
     );
     if (!$local || $local->format('Y-m-d\TH:i') !== $value) {
         return null;
@@ -41,7 +41,7 @@ function quiz_utc_datetime(?string $value): ?DateTimeImmutable
 function quiz_format_local_datetime(?string $value, string $format = 'd M Y, H:i'): string
 {
     $date = quiz_utc_datetime($value);
-    return $date ? $date->setTimezone(quiz_timezone('Africa/Kampala'))->format($format) : '—';
+    return $date ? $date->setTimezone(quiz_timezone(APP_TIMEZONE))->format($format) : '—';
 }
 
 function quiz_log(int $quiz_id, int $user_id, string $action, ?int $attempt_id = null, ?string $details = null): void

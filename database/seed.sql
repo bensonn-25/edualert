@@ -128,3 +128,70 @@ SELECT ats.id,@demo_enrolment,
        END
 FROM attendance_sessions ats
 WHERE ats.offering_id=@demo_offering;
+
+INSERT IGNORE INTO system_settings (setting_key, setting_value)
+VALUES ('calendar_requires_approval', '0');
+
+INSERT INTO fee_categories (code,name,group_type,sort_order) VALUES
+('tuition','Tuition','tuition',1),
+('functional','Functional Fees','functional',2),
+('registration','Registration','functional',3),
+('examination','Examination','functional',4),
+('library','Library','functional',5),
+('ict','ICT','functional',6),
+('accommodation','Accommodation','other',7),
+('graduation','Graduation','other',8),
+('retake','Retake','other',9),
+('other','Other','other',10)
+ON DUPLICATE KEY UPDATE name=VALUES(name);
+
+INSERT INTO payment_methods (code,name,requires_evidence,instructions) VALUES
+('bank_deposit','Bank Deposit',1,'Deposit details will be provided by the Finance Office.'),
+('bank_transfer','Bank Transfer',1,'Use the approved university bank account.'),
+('mobile_money','Mobile Money',1,'Use the approved university mobile money reference.'),
+('cash','Cash Office',1,'Record the official cash office receipt reference.'),
+('other','Other',1,'Enter the payment reference and evidence.')
+ON DUPLICATE KEY UPDATE name=VALUES(name);
+
+INSERT IGNORE INTO system_settings (setting_key,setting_value) VALUES
+('invoice_due_days','30'),
+('finance_separate_verify','1'),
+('reminder_min_days','7'),
+('payment_callback_secret',''),
+('university_name','Bishop Stuart University'),
+('receipt_footer','Thank you for your payment.');
+
+INSERT INTO users (role,username,email,password_hash,first_name,middle_name,last_name,status) VALUES
+('finance','finance_admin','finance.admin@bsu.ac.ug',@hash,'Finance','', 'Administrator','active'),
+('finance','finance_officer','finance.officer@bsu.ac.ug',@hash,'Finance','', 'Officer','active'),
+('finance','cashier','cashier@bsu.ac.ug',@hash,'Finance','', 'Cashier','active'),
+('finance','finance_approver','finance.approver@bsu.ac.ug',@hash,'Finance','', 'Approver','active'),
+('finance','finance_auditor','finance.auditor@bsu.ac.ug',@hash,'Finance','', 'Auditor','active');
+
+INSERT IGNORE INTO user_permissions (user_id,permission,granted_by)
+SELECT u.id,p.permission,(SELECT id FROM users WHERE username='admin')
+FROM users u JOIN (
+    SELECT 'finance_admin' username,'view_financial_dashboard' permission UNION ALL
+    SELECT 'finance_admin','manage_fee_structures' UNION ALL
+    SELECT 'finance_admin','manage_other_charges' UNION ALL
+    SELECT 'finance_admin','manage_student_accounts' UNION ALL
+    SELECT 'finance_admin','generate_financial_reports' UNION ALL
+    SELECT 'finance_officer','view_financial_dashboard' UNION ALL
+    SELECT 'finance_officer','generate_invoices' UNION ALL
+    SELECT 'finance_officer','manage_student_accounts' UNION ALL
+    SELECT 'finance_officer','manage_financial_adjustments' UNION ALL
+    SELECT 'finance_officer','generate_financial_reports' UNION ALL
+    SELECT 'cashier','view_financial_dashboard' UNION ALL
+    SELECT 'cashier','record_payments' UNION ALL
+    SELECT 'cashier','issue_receipts' UNION ALL
+    SELECT 'finance_approver','view_financial_dashboard' UNION ALL
+    SELECT 'finance_approver','approve_fee_structures' UNION ALL
+    SELECT 'finance_approver','approve_adjustments' UNION ALL
+    SELECT 'finance_approver','approve_refunds' UNION ALL
+    SELECT 'finance_approver','verify_payments' UNION ALL
+    SELECT 'finance_approver','process_refunds' UNION ALL
+    SELECT 'finance_auditor','view_financial_dashboard' UNION ALL
+    SELECT 'finance_auditor','view_financial_audit_logs' UNION ALL
+    SELECT 'finance_auditor','manage_reconciliation' UNION ALL
+    SELECT 'finance_auditor','generate_financial_reports'
+) p ON p.username=u.username;

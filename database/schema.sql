@@ -3,7 +3,7 @@ USE edualert;
 
 CREATE TABLE users (
     id INT AUTO_INCREMENT PRIMARY KEY,
-    role ENUM('student','lecturer','advisor','admin','academic_registrar','registrar') NOT NULL,
+    role ENUM('student','lecturer','advisor','admin','academic_registrar','registrar','finance') NOT NULL,
     username VARCHAR(50) NOT NULL UNIQUE,
     email VARCHAR(120) NOT NULL UNIQUE,
     password_hash VARCHAR(255) NOT NULL,
@@ -73,6 +73,7 @@ CREATE TABLE students (
     user_id INT NOT NULL UNIQUE,
     student_number VARCHAR(30) NOT NULL UNIQUE,
     registration_number VARCHAR(40) NOT NULL UNIQUE,
+    fee_category VARCHAR(30) NOT NULL DEFAULT 'standard',
     programme_id INT NOT NULL,
     curriculum_id INT NULL,
     study_status ENUM('active','deferred','suspended','withdrawn','graduated','completed') NOT NULL DEFAULT 'active',
@@ -1173,4 +1174,243 @@ CREATE TABLE import_errors (
     row_number INT,
     reason VARCHAR(255),
     FOREIGN KEY (batch_id) REFERENCES import_batches(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE fee_categories (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    code VARCHAR(20) NOT NULL UNIQUE,
+    name VARCHAR(80) NOT NULL,
+    group_type ENUM('tuition','functional','other') NOT NULL DEFAULT 'other',
+    sort_order TINYINT NOT NULL DEFAULT 10,
+    is_active TINYINT(1) DEFAULT 1
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE payment_methods (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    code VARCHAR(20) NOT NULL UNIQUE,
+    name VARCHAR(60) NOT NULL,
+    requires_evidence TINYINT(1) DEFAULT 0,
+    instructions TEXT NULL,
+    is_active TINYINT(1) DEFAULT 1
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE fee_structures (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    semester_id INT NOT NULL,
+    programme_id INT NOT NULL,
+    study_year TINYINT NULL,
+    student_category VARCHAR(30) NOT NULL DEFAULT 'standard',
+    version INT NOT NULL DEFAULT 1,
+    status ENUM('draft','pending_approval','approved','retired','rejected') NOT NULL DEFAULT 'draft',
+    effective_from DATE NULL,
+    notes VARCHAR(255) NULL,
+    created_by INT NOT NULL,
+    approved_by INT NULL,
+    approved_at DATETIME NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (semester_id,programme_id,study_year,student_category,version),
+    FOREIGN KEY (semester_id) REFERENCES semesters(id),
+    FOREIGN KEY (programme_id) REFERENCES programmes(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE fee_structure_items (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    structure_id INT NOT NULL,
+    category_id INT NOT NULL,
+    amount DECIMAL(14,2) NOT NULL,
+    FOREIGN KEY (structure_id) REFERENCES fee_structures(id),
+    FOREIGN KEY (category_id) REFERENCES fee_categories(id),
+    UNIQUE (structure_id,category_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE invoices (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    invoice_no VARCHAR(30) NOT NULL UNIQUE,
+    student_id INT NOT NULL,
+    semester_id INT NOT NULL,
+    invoice_type ENUM('fee','retake','other') NOT NULL DEFAULT 'fee',
+    source_ref VARCHAR(40) NOT NULL DEFAULT '',
+    fee_structure_id INT NULL,
+    invoice_date DATE NOT NULL,
+    due_date DATE NOT NULL,
+    status ENUM('issued','cancelled') NOT NULL DEFAULT 'issued',
+    is_disputed TINYINT(1) DEFAULT 0,
+    dispute_note VARCHAR(255) NULL,
+    created_by INT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (student_id,semester_id,invoice_type,source_ref),
+    FOREIGN KEY (student_id) REFERENCES students(id),
+    FOREIGN KEY (semester_id) REFERENCES semesters(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE invoice_items (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    invoice_id INT NOT NULL,
+    category_id INT NOT NULL,
+    description VARCHAR(150) NOT NULL,
+    amount DECIMAL(14,2) NOT NULL,
+    FOREIGN KEY (invoice_id) REFERENCES invoices(id),
+    FOREIGN KEY (category_id) REFERENCES fee_categories(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE ledger_entries (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    student_id INT NOT NULL,
+    entry_date DATE NOT NULL,
+    entry_type ENUM('invoice','payment','adjustment','refund','reversal') NOT NULL,
+    debit DECIMAL(14,2) NOT NULL DEFAULT 0,
+    credit DECIMAL(14,2) NOT NULL DEFAULT 0,
+    ref_type VARCHAR(20) NOT NULL,
+    ref_id BIGINT NOT NULL,
+    description VARCHAR(200) NOT NULL,
+    reverses_entry_id BIGINT NULL,
+    created_by INT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (ref_type,ref_id,entry_type),
+    INDEX (student_id,entry_date),
+    CHECK ((debit=0 AND credit>0) OR (credit=0 AND debit>0)),
+    FOREIGN KEY (student_id) REFERENCES students(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TRIGGER ledger_no_update BEFORE UPDATE ON ledger_entries
+FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Ledger entries are immutable';
+
+CREATE TRIGGER ledger_no_delete BEFORE DELETE ON ledger_entries
+FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Ledger entries are immutable';
+
+CREATE TABLE payments (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    payment_no VARCHAR(30) NOT NULL UNIQUE,
+    student_id INT NOT NULL,
+    invoice_id INT NULL,
+    method_id INT NOT NULL,
+    amount DECIMAL(14,2) NOT NULL CHECK (amount>0),
+    external_ref VARCHAR(80) NOT NULL,
+    payment_date DATE NOT NULL,
+    evidence_path VARCHAR(255) NULL,
+    source ENUM('officer','student','provider') NOT NULL DEFAULT 'officer',
+    status ENUM('pending','verified','rejected','reversed') NOT NULL DEFAULT 'pending',
+    recorded_by INT NULL,
+    verified_by INT NULL,
+    verified_at DATETIME NULL,
+    reject_reason VARCHAR(255) NULL,
+    is_disputed TINYINT(1) DEFAULT 0,
+    dispute_note VARCHAR(255) NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (method_id,external_ref),
+    INDEX (student_id,status),
+    FOREIGN KEY (student_id) REFERENCES students(id),
+    FOREIGN KEY (invoice_id) REFERENCES invoices(id),
+    FOREIGN KEY (method_id) REFERENCES payment_methods(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE payment_allocations (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    payment_id INT NOT NULL,
+    invoice_item_id INT NOT NULL,
+    amount DECIMAL(14,2) NOT NULL,
+    UNIQUE (payment_id,invoice_item_id),
+    FOREIGN KEY (payment_id) REFERENCES payments(id),
+    FOREIGN KEY (invoice_item_id) REFERENCES invoice_items(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE receipts (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    receipt_no VARCHAR(30) NOT NULL UNIQUE,
+    payment_id INT NOT NULL UNIQUE,
+    balance_after DECIMAL(14,2) NOT NULL,
+    issued_by INT NULL,
+    issued_at DATETIME NOT NULL,
+    status ENUM('valid','cancelled') NOT NULL DEFAULT 'valid',
+    FOREIGN KEY (payment_id) REFERENCES payments(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE payment_events (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    source VARCHAR(30) NOT NULL,
+    external_ref VARCHAR(80) NULL,
+    outcome ENUM('created','duplicate','invalid_signature','no_match','error') NOT NULL,
+    detail VARCHAR(255) NULL,
+    payload TEXT NULL,
+    resolved TINYINT(1) DEFAULT 0,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE adjustments (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    student_id INT NOT NULL,
+    invoice_id INT NULL,
+    adjustment_type ENUM('scholarship','sponsorship','discount','waiver','correction_credit','correction_debit') NOT NULL,
+    amount DECIMAL(14,2) NOT NULL CHECK (amount>0),
+    reason VARCHAR(255) NOT NULL,
+    status ENUM('pending','approved','rejected') NOT NULL DEFAULT 'pending',
+    requested_by INT NOT NULL,
+    approved_by INT NULL,
+    decided_at DATETIME NULL,
+    decision_note VARCHAR(255) NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (student_id) REFERENCES students(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE other_charges (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(100) NOT NULL,
+    category_id INT NOT NULL,
+    amount DECIMAL(14,2) NOT NULL,
+    applies_to VARCHAR(100) NULL,
+    semester_id INT NULL,
+    effective_from DATE NOT NULL,
+    status ENUM('draft','pending_approval','approved','retired') NOT NULL DEFAULT 'draft',
+    created_by INT NOT NULL,
+    approved_by INT NULL,
+    approved_at DATETIME NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE refund_requests (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    request_no VARCHAR(30) NOT NULL UNIQUE,
+    request_type ENUM('refund','reversal') NOT NULL,
+    student_id INT NOT NULL,
+    payment_id INT NULL,
+    amount DECIMAL(14,2) NOT NULL CHECK (amount>0),
+    reason_type ENUM('duplicate','misposted','overpayment','withdrawal','failed_external','other') NOT NULL,
+    reason VARCHAR(255) NOT NULL,
+    status ENUM('pending','approved','rejected','processed') NOT NULL DEFAULT 'pending',
+    requested_by INT NOT NULL,
+    reviewed_by INT NULL,
+    reviewed_at DATETIME NULL,
+    review_note VARCHAR(255) NULL,
+    processed_by INT NULL,
+    processed_at DATETIME NULL,
+    payout_method VARCHAR(40) NULL,
+    payout_ref VARCHAR(80) NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (student_id) REFERENCES students(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE reconciliation_batches (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    source VARCHAR(40) NOT NULL,
+    method_id INT NULL,
+    period_from DATE NOT NULL,
+    period_to DATE NOT NULL,
+    file_name VARCHAR(150) NULL,
+    status ENUM('open','finalised') NOT NULL DEFAULT 'open',
+    created_by INT NOT NULL,
+    finalised_by INT NULL,
+    finalised_at DATETIME NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE reconciliation_items (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    batch_id INT NOT NULL,
+    txn_date DATE NULL,
+    external_ref VARCHAR(80) NOT NULL,
+    amount DECIMAL(14,2) NOT NULL,
+    ext_status VARCHAR(30) NULL,
+    match_status ENUM('matched','not_in_edualert','amount_mismatch','duplicate','failed') NOT NULL,
+    payment_id INT NULL,
+    note VARCHAR(255) NULL,
+    FOREIGN KEY (batch_id) REFERENCES reconciliation_batches(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
